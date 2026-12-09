@@ -8,8 +8,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE: playful, a little toy-like; two friends at a table.
-   IDEA: a tabletop paddle court; phones pair by scanning each other's code.
-   PICTURE: the court itself; in the lobby, the big QR card.
+   IDEA: a tabletop paddle court; phones "chirp" to find each other.
+   PICTURE: the court itself; in the lobby, a live sound ring from the mic.
    COLOUR+TYPE: deep teal court, coral (you) vs sunflower (them), cream ball; Fredoka.
    LAYOUT: one full-screen column, safe-area padded, portrait first. */
 :root{--bg:#0a3536;--court:#0f5153;--line:rgba(176,232,222,.35);--me:#ff7a59;--them:#ffd166;--ball:#fff4e0;--ink:#eafbf7;--dim:#9cc9c2;color-scheme:dark}
@@ -36,20 +36,9 @@ button:active{transform:scale(.97)}
 .court-art b{position:absolute;left:44%;top:40%;width:10%;aspect-ratio:1;border-radius:50%;background:var(--ball);box-shadow:-14px 18px 0 -3px rgba(255,244,224,.3),-26px 34px 0 -6px rgba(255,244,224,.14)}
 .court-art::after{content:"";position:absolute;left:8%;right:8%;top:50%;border-top:3px dashed var(--line)}
 .warn{background:#5a1d12;color:#ffd9cc;padding:10px 14px;border-radius:12px;font-size:14px;max-width:36ch;display:none}
-#step{font:500 14px system-ui;color:var(--dim);margin-bottom:-10px}
-#qr{width:min(78vw,320px);aspect-ratio:1;background:#fff;border-radius:18px;padding:10px;box-shadow:0 18px 40px rgba(0,0,0,.35)}
-#qr:empty{background:var(--court);box-shadow:inset 0 0 0 3px var(--line)}
-#qr svg{display:block;width:100%;height:100%}
-#scan{position:fixed;inset:0;z-index:5;background:#000;display:none;flex-direction:column;align-items:center;justify-content:flex-end;gap:16px;padding:24px 20px max(28px,env(safe-area-inset-bottom))}
-#scan.on{display:flex}
-#scan video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#scan .frame{position:absolute;left:50%;top:42%;width:min(70vw,300px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:24px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45),inset 0 0 0 4px var(--them)}
-#scan p,#scan button{position:relative;color:#fff}
+#wave{width:min(78vw,300px);aspect-ratio:1;display:block}
 #status{font:600 20px/1.2 Fredoka,system-ui,sans-serif;color:var(--ink);min-height:1.2em}
 #hint{font-size:15px}
-details{max-width:340px;width:100%;color:var(--dim);font-size:14px;text-align:left}
-summary{cursor:pointer;text-align:center;padding:8px}
-details textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,monospace;background:#062627;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px;resize:none;margin:6px 0;user-select:text;-webkit-user-select:text}
 #game{padding:0;gap:0;justify-content:stretch}
 #hud{width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 16px 6px;font:600 18px Fredoka,system-ui,sans-serif}
 #hud .me{color:var(--me)}#hud .them{color:var(--them)}
@@ -65,37 +54,21 @@ details textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,monospace;backgroun
 <section class="screen on" id="menu">
   <h1>Chirp <span>Rally</span></h1>
   <div class="court-art" aria-hidden="true"><i></i><i></i><b></b></div>
-  <p>Two phones, no game server. Scan a code and play directly, phone to phone.</p>
+  <p>Two phones, no game server. They pair with a silent chirp, then play directly, phone to phone.</p>
   <div class="warn" id="warn"></div>
   <div class="row">
     <button id="bHost">Host a game</button>
-    <button id="bJoin" class="alt">Scan to join</button>
+    <button id="bJoin" class="alt">Join</button>
   </div>
 </section>
 
 <section class="screen" id="link">
   <h2 id="linkTitle">Hosting</h2>
-  <div id="step"></div>
-  <div id="qr" aria-label="QR code"></div>
+  <canvas id="wave" aria-hidden="true"></canvas>
   <div id="status" role="status">Getting ready…</div>
-  <p id="hint"></p>
-  <button id="bScan">Scan their reply</button>
-  <details>
-    <summary id="remSum">Playing apart? Send it as text</summary>
-    <label for="myCode" id="myLbl">Your code</label>
-    <textarea id="myCode" rows="4" readonly placeholder="Not ready yet"></textarea>
-    <button class="sm alt" id="bCopy">Copy</button>
-    <div id="pasteBox">
-      <label for="theirCode" style="display:block;margin-top:10px">Their reply code</label>
-      <textarea id="theirCode" rows="4"></textarea>
-      <button class="sm alt" id="bUse">Use reply</button>
-    </div>
-  </details>
+  <p id="hint">Hold the phones close together with the volume turned up.</p>
   <button class="alt sm" id="bCancel">Cancel</button>
 </section>
-
-<div id="scan"><video id="vid" playsinline muted></video><div class="frame"></div>
-  <p id="scanMsg">Point the camera at the other phone’s code</p><button class="alt" id="bScanX">Cancel</button></div>
 
 <section class="screen" id="game">
   <div id="hud"><span class="them" id="sThem">Them 0</span><span id="ping"></span><span class="me" id="sMe">You 0</span></div>
@@ -105,12 +78,13 @@ details textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,monospace;backgroun
   </div>
 </section>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/ggwave@0.4.0/ggwave.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
 const show=id=>document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const toType=(src,T)=>new T(src.buffer.slice(src.byteOffset,src.byteOffset+src.byteLength));
 const b64=a=>btoa(String.fromCharCode(...a)).replace(/=+$/,'');
 const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const hex2=n=>n.toString(16).padStart(2,'0');
@@ -119,11 +93,55 @@ const hex2=n=>n.toString(16).padStart(2,'0');
 const warn=$('#warn');
 if(!window.isSecureContext||!navigator.mediaDevices||!window.RTCPeerConnection){
   warn.style.display='block';
-  warn.textContent='This page needs HTTPS, a camera and WebRTC. Open it from an https:// address in Safari or Chrome.';
+  warn.textContent='This page needs HTTPS, a microphone and WebRTC. Open it from an https:// address in Safari or Chrome.';
 }
 
-/* ---------- compact SDP codec: a few hundred chars instead of ~1-2 KB ---------- */
+/* ---------- audio modem (ggwave) ---------- */
+let gg=null,ggI=null,actx=null,mic=null,proc=null,analyser=null,curSrc=null,txing=false;
+const ggReady=typeof ggwave_factory==='function'?ggwave_factory().then(m=>gg=m):Promise.reject(new Error('sound modem failed to load'));
+ggReady.catch(()=>{});
+
+async function audioInit(){
+  if(!actx)actx=new(window.AudioContext||window.webkitAudioContext)();
+  const resumed=actx.resume();
+  try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
+  await resumed;await ggReady;
+  if(!ggI){try{for(const k of['GGWAVE_PROTOCOL_AUDIBLE_FAST','GGWAVE_PROTOCOL_ULTRASOUND_FAST'])gg.rxToggleProtocol(gg.ProtocolId[k],1)}catch(e){}
+    const p=gg.getDefaultParameters();p.sampleRateInp=actx.sampleRate;p.sampleRateOut=actx.sampleRate;ggI=gg.init(p)}
+  if(mic)return;
+  mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const src=actx.createMediaStreamSource(mic);
+  analyser=actx.createAnalyser();analyser.fftSize=1024;src.connect(analyser);
+  proc=actx.createScriptProcessor(1024,1,1);
+  proc.onaudioprocess=e=>{
+    const r=gg.decode(ggI,toType(new Float32Array(e.inputBuffer.getChannelData(0)),Int8Array));
+    if(r&&r.length)onHeard(new TextDecoder().decode(r));
+  };
+  const mute=actx.createGain();mute.gain.value=0;
+  src.connect(proc);proc.connect(mute);mute.connect(actx.destination);
+}
+function stopMic(){
+  if(proc){proc.onaudioprocess=null;try{proc.disconnect()}catch(e){}}
+  if(mic)mic.getTracks().forEach(t=>t.stop());
+  mic=proc=analyser=null;
+}
+// mode 'u' = ultrasound (near-silent, ~15-19 kHz), '1' = audible. The mode rides in the payload's 2nd char.
+function chirp(code,mode){
+  return new Promise(res=>{
+    const text=code[0]+mode+code.slice(2);
+    const w=gg.encode(ggI,text,gg.ProtocolId[mode==='u'?'GGWAVE_PROTOCOL_ULTRASOUND_FAST':'GGWAVE_PROTOCOL_AUDIBLE_FAST'],mode==='u'?80:60);
+    const f=toType(w,Float32Array);
+    const buf=actx.createBuffer(1,f.length,actx.sampleRate);buf.getChannelData(0).set(f);
+    const s=actx.createBufferSource();s.buffer=buf;s.connect(actx.destination);
+    s.onended=()=>{if(curSrc===s){curSrc=null;txing=false}res(buf.duration)};
+    curSrc=s;txing=true;s.start();
+  });
+}
+function stopChirp(){if(curSrc){try{curSrc.stop()}catch(e){}}}
+
+/* ---------- compact SDP codec: ≤140 chars (the modem's limit) instead of ~1 KB ---------- */
 // K1,ufrag,pwd,fingerprint,cand…  cand: h/s=IPv4 host/srflx, H/S=IPv6 host/srflx, m=mDNS name (each + port)
+const MAXLEN=140;
 function v6bytes(ip){
   if(!/^[0-9a-f:]+$/i.test(ip)||/^fe80/i.test(ip))return null;
   const [a,b]=ip.split('::'),A=a?a.split(':'):[],B=b===undefined?null:(b?b.split(':'):[]);
@@ -141,20 +159,22 @@ function pack(kind,sdp){
     const ip=m[1],port=+m[2],host=m[3].toLowerCase()==='host',key=ip+':'+port;
     if(seen.has(key))continue;seen.add(key);
     const pb=[port>>8,port&255],lo=ip.toLowerCase();let v6;
-    if(/^\d+\.\d+\.\d+\.\d+$/.test(ip))cs.push({o:host?0:2,t:(host?'h':'s')+b64([...ip.split('.').map(Number),...pb])});
-    else if((v6=v6bytes(ip)))cs.push({o:host?0:2,t:(host?'H':'S')+b64([...v6,...pb])});
+    // order: IPv4 host, IPv4 public, IPv6, mDNS — short and most likely to work first
+    if(/^\d+\.\d+\.\d+\.\d+$/.test(ip))cs.push({o:host?0:1,t:(host?'h':'s')+b64([...ip.split('.').map(Number),...pb])});
+    else if((v6=v6bytes(ip)))cs.push({o:host?2:3,t:(host?'H':'S')+b64([...v6,...pb])});
     else{const u=lo.replace(/\.local$/,'').replace(/-/g,'');
-      if(lo.endsWith('.local')&&/^[0-9a-f]{32}$/.test(u))cs.push({o:1,t:'m'+b64([...u.match(/../g).map(h=>parseInt(h,16)),...pb])})}
+      if(lo.endsWith('.local')&&/^[0-9a-f]{32}$/.test(u))cs.push({o:4,t:'m'+b64([...u.match(/../g).map(h=>parseInt(h,16)),...pb])})}
   }
   cs.sort((a,b)=>a.o-b.o);
-  if(!cs.length)throw new Error('no usable network address (are you online?)');
-  return head+','+cs.slice(0,10).map(c=>c.t).join(',');
+  let out=head;
+  for(const c of cs)if(out.length+1+c.t.length<=MAXLEN)out+=','+c.t;
+  if(out===head)throw new Error('no usable network address (are you online?)');
+  return out;
 }
 function unpack(text){
   try{
-    let t=String(text).trim();const i=t.indexOf('#j=');if(i>=0)t=decodeURIComponent(t.slice(i+3));
-    const p=t.split(',');
-    if(p.length<5||p[0].length!==2||p[0][1]!=='1'||!'OA'.includes(p[0][0]))return null;
+    const t=String(text).trim(),p=t.split(',');
+    if(p.length<5||p[0].length!==2||!'1u'.includes(p[0][1])||!'OA'.includes(p[0][0]))return null;
     const fp=unb64(p[3]);if(fp.length!==32)return null;
     const cands=p.slice(4).map(t=>{
       const b=unb64(t.slice(1)),n=b.length,port=b[n-2]<<8|b[n-1],k=t[0];
@@ -165,7 +185,7 @@ function unpack(text){
       return null;
     }).filter(Boolean);
     if(!cands.length)return null;
-    return{k:p[0][0],uf:p[1],pw:p[2],fp:[...fp].map(x=>hex2(x).toUpperCase()).join(':'),cands,raw:t};
+    return{k:p[0][0],m:p[0][1],uf:p[1],pw:p[2],fp:[...fp].map(x=>hex2(x).toUpperCase()).join(':'),cands,raw:t};
   }catch(e){return null}
 }
 function buildSdp(p,setup,mid){
@@ -177,44 +197,15 @@ function buildSdp(p,setup,mid){
   return L.join('\r\n')+'\r\n';
 }
 
-/* ---------- QR show + scan ---------- */
-function showQR(text){
-  const q=qrcode(0,'M');q.addData(text);q.make();
-  $('#qr').innerHTML=q.createSvgTag({cellSize:4,margin:3,scalable:true});
-}
-let cam=null,scanT=0;
-async function scan(onCode){
-  if(typeof jsQR!=='function')return setStatus('Scanner failed to load. Use the text option below.');
-  $('#scan').classList.add('on');$('#scanMsg').textContent='Point the camera at the other phone’s code';
-  try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}}})}
-  catch(e){$('#scanMsg').textContent='Camera blocked: '+e.message;return}
-  const v=$('#vid');v.srcObject=cam;try{await v.play()}catch(e){}
-  const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
-  const tick=()=>{
-    if(!cam)return;
-    if(v.videoWidth){
-      const k=Math.min(1,720/Math.max(v.videoWidth,v.videoHeight));
-      c.width=v.videoWidth*k|0;c.height=v.videoHeight*k|0;x.drawImage(v,0,0,c.width,c.height);
-      const r=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height,{inversionAttempts:'dontInvert'});
-      if(r&&r.data){if(onCode(r.data)){stopScan();return}$('#scanMsg').textContent='That’s not the right code'}
-    }
-    scanT=setTimeout(tick,120);
-  };tick();
-}
-function stopScan(){clearTimeout(scanT);if(cam)cam.getTracks().forEach(t=>t.stop());cam=null;$('#vid').srcObject=null;$('#scan').classList.remove('on')}
-$('#bScanX').onclick=stopScan;
-
 /* ---------- WebRTC link ---------- */
-let role=null,pc=null,dc=null,linking=false,remoteSet=false,myMid='0';
+let role=null,pc=null,dc=null,linking=false,remoteSet=false,myMid='0',offerUf=null,lastDur=6;
 function newPc(){
   pc=new RTCPeerConnection({iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}]});
   dc=pc.createDataChannel('g',{negotiated:true,id:0,ordered:false,maxRetransmits:0});
   dc.onopen=onOpen;dc.onclose=()=>{if(inGame)lost()};dc.onmessage=e=>onMsg(JSON.parse(e.data));
   const p=pc;
   p.onconnectionstatechange=()=>{if(p!==pc)return;
-    if(p.connectionState==='connecting')setStatus('Connecting…');
-    if(p.connectionState==='failed'){setStatus('Could not connect');
-      $('#hint').textContent='The networks blocked a direct link. Try again, or put both phones on the same Wi-Fi.'}
+    if(p.connectionState==='failed'){setStatus('Could not connect');$('#hint').textContent='The networks blocked a direct link. Put both phones on the same Wi-Fi, then try again.'}
     if(p.connectionState==='disconnected'&&inGame)lost()};
 }
 function gathered(){
@@ -225,73 +216,98 @@ function gathered(){
   });
 }
 const setStatus=t=>$('#status').textContent=t;
-const inviteUrl=code=>location.origin+location.pathname+'#j='+code;
-function linkScreen(r){
-  role=r;linking=true;remoteSet=false;
+let myCode='';
+function setMyCode(c){myCode=c}
+
+async function startLink(r){
+  role=r;linking=true;remoteSet=false;offerUf=null;
   $('#linkTitle').textContent=r==='host'?'Hosting':'Joining';
-  $('#qr').innerHTML='';$('#myCode').value='';$('#theirCode').value='';$('#hint').textContent='';
-  $('#bScan').style.display='none';$('#pasteBox').style.display=r==='host'?'block':'none';
-  $('#remSum').textContent=r==='host'?'Playing apart? Send the invite as a link':'Playing apart? Send the reply as text';
-  $('#myLbl').textContent=r==='host'?'Invite link. Send it to player 2.':'Reply code. Send it back to the host.';
-  show('link');
+  $('#hint').textContent='Hold the phones close together, volume up. You’ll hear little or nothing.';
+  setMyCode('');
+  show('link');setStatus('Getting the microphone…');drawWave();
+  try{await audioInit()}catch(e){
+    setStatus('Microphone needed');$('#hint').textContent='Allow microphone access for this page, then try again. ('+e.message+')';
+    return;
+  }
+  if(r==='host')hostFlow();else setStatus('Listening for an invite…');
 }
-async function host(){
-  linkScreen('host');$('#step').textContent='Step 1 of 2';setStatus('Making an invite…');
+async function hostFlow(){
   try{
     newPc();
     await pc.setLocalDescription(await pc.createOffer());await gathered();
     myMid=(pc.localDescription.sdp.match(/a=mid:(\S+)/)||[])[1]||'0';
-    const url=inviteUrl(pack('O',pc.localDescription.sdp));
-    showQR(url);$('#myCode').value=url;
+    setMyCode(pack('O',pc.localDescription.sdp));
   }catch(e){return setStatus('Setup failed: '+e.message)}
-  setStatus('Player 2: scan this with your camera');
-  $('#hint').textContent='Then tap the button below and scan the code that shows up on their phone.';
-  $('#bScan').style.display='';
+  let tries=0;
+  while(linking&&!remoteSet){
+    const mode=tries++<2?'u':'1';
+    setStatus(mode==='u'?'Sending a silent invite…':'Silent didn’t work. Chirping out loud…');
+    $('#hint').textContent=mode==='u'?'Hold the phones close together, volume up. You’ll hear little or nothing.':'Hold the phones close together with the volume turned up.';
+    lastDur=await chirp(myCode,mode);
+    if(!linking||remoteSet)break;
+    setStatus('Listening for a reply…');
+    const until=performance.now()+lastDur*1400+3000;
+    while(linking&&!remoteSet&&performance.now()<until)await sleep(100);
+  }
 }
-function acceptReply(text){
-  const p=unpack(text);
-  if(!p||p.k!=='A'||role!=='host'||!pc||remoteSet)return false;
-  remoteSet=true;$('#step').textContent='Step 2 of 2';setStatus('Got it. Connecting…');$('#bScan').style.display='none';
-  pc.setRemoteDescription({type:'answer',sdp:buildSdp(p,'active',myMid)})
-    .catch(e=>{remoteSet=false;setStatus('That reply didn’t work: '+e.message);$('#bScan').style.display=''});
-  return true;
-}
-async function join(text){
-  const p=unpack(text);
-  if(!p||p.k!=='O')return false;
-  if(pc)pc.close();
-  linkScreen('guest');$('#step').textContent='Step 2 of 2';setStatus('Making a reply…');
-  try{
-    newPc();
-    await pc.setRemoteDescription({type:'offer',sdp:buildSdp(p,'actpass','0')});
-    await pc.setLocalDescription(await pc.createAnswer());await gathered();
-    const code=pack('A',pc.localDescription.sdp);
-    showQR(code);$('#myCode').value=code;
-  }catch(e){setStatus('Setup failed: '+e.message);return true}
-  setStatus('Host: scan this code');
-  $('#hint').textContent='The game starts as soon as the host has scanned it.';
-  return true;
+let guestBusy=false;
+async function onHeard(text){
+  const p=unpack(text);if(!p||!linking)return;
+  if(role==='host'&&p.k==='A'&&!remoteSet&&pc){
+    remoteSet=true;stopChirp();setStatus('Heard a reply. Connecting…');
+    try{await pc.setRemoteDescription({type:'answer',sdp:buildSdp(p,'active',myMid)})}
+    catch(e){remoteSet=false;setStatus('Bad reply, still trying…')}
+  }
+  if(role==='guest'&&p.k==='O'&&!guestBusy){
+    guestBusy=true;
+    try{
+      if(p.uf!==offerUf){
+        if(pc)pc.close();
+        offerUf=p.uf;setStatus('Heard an invite. Preparing reply…');newPc();
+        await pc.setRemoteDescription({type:'offer',sdp:buildSdp(p,'actpass','0')});
+        await pc.setLocalDescription(await pc.createAnswer());await gathered();
+        setMyCode(pack('A',pc.localDescription.sdp));
+      }
+      if(linking&&pc.connectionState!=='connected'){
+        await sleep(400);setStatus(p.m==='u'?'Sending a silent reply…':'Chirping the reply…');
+        await chirp(myCode,p.m);
+        if(linking)setStatus('Connecting…');
+      }
+    }catch(e){setStatus('Setup failed: '+e.message)}
+    guestBusy=false;
+  }
 }
 function resetLink(){
-  linking=false;stopScan();
-  if(pc)pc.close();pc=dc=null;remoteSet=false;inGame=false;
+  linking=false;stopChirp();stopMic();
+  if(pc)pc.close();pc=dc=null;remoteSet=false;offerUf=null;inGame=false;
 }
-$('#bHost').onclick=host;
-$('#bJoin').onclick=()=>scan(t=>{const ok=!!unpack(t)&&unpack(t).k==='O';if(ok)join(t);return ok});
-$('#bScan').onclick=()=>scan(acceptReply);
+$('#bHost').onclick=()=>startLink('host');
+$('#bJoin').onclick=()=>startLink('guest');
 $('#bCancel').onclick=()=>{resetLink();show('menu')};
-$('#bCopy').onclick=async()=>{const v=$('#myCode').value;if(!v)return;
-  try{if(role==='host'&&navigator.share){await navigator.share({title:'Chirp Rally',text:'Play Chirp Rally with me',url:v});return}}catch(e){if(e.name==='AbortError')return}
-  try{await navigator.clipboard.writeText(v);$('#bCopy').textContent='Copied'}catch(e){$('#myCode').select()}
-  setTimeout(()=>$('#bCopy').textContent='Copy',1500)};
-$('#bUse').onclick=()=>{if(!acceptReply($('#theirCode').value))setStatus('That doesn’t look like a reply code')};
+
+/* lobby visual: mic waveform as a ring, pulsing while we transmit */
+const wv=$('#wave'),wx=wv.getContext('2d');let td=new Uint8Array(512);
+function drawWave(){
+  if(!$('#link').classList.contains('on'))return;
+  const d=devicePixelRatio||1,S=wv.clientWidth*d;if(wv.width!==S){wv.width=wv.height=S}
+  const c=S/2,R=S*.3,t=performance.now()/1000;
+  wx.clearRect(0,0,S,S);
+  if(txing)for(let i=0;i<3;i++){const k=(t*.8+i/3)%1;wx.strokeStyle=`rgba(255,122,89,${.6*(1-k)})`;wx.lineWidth=3*d;wx.beginPath();wx.arc(c,c,R+k*S*.18,0,7);wx.stroke()}
+  if(analyser)analyser.getByteTimeDomainData(td);
+  wx.beginPath();
+  for(let i=0;i<=128;i++){const a=i/128*Math.PI*2,v=analyser?(td[(i*4)%512]-128)/128:0,r=R+v*S*.22+Math.sin(a*6+t*2)*2*d;
+    wx.lineTo(c+Math.cos(a)*r,c+Math.sin(a)*r)}
+  wx.closePath();wx.fillStyle='#0f5153';wx.fill();wx.strokeStyle=txing?'#ff7a59':'#ffd166';wx.lineWidth=4*d;wx.stroke();
+  wx.fillStyle='#fff4e0';wx.beginPath();wx.arc(c,c,S*.04,0,7);wx.fill();
+  requestAnimationFrame(drawWave);
+}
 
 /* ---------- game (host is authoritative, guest predicts own paddle) ---------- */
 const W=1,H=1.6,PW=.26,PH=.032,PY=.08,R=.022,WIN=7,V0=.85,VMAX=2.3;
 let S,inGame=false,myX=.5,lastSeq=-1,recvAt=0,rtt=0,trail=[],keys={},prevT=0,acc=0,pingT=0;
 const fresh=()=>({bx:.5,by:H/2,vx:0,vy:0,hx:.5,gx:.5,sh:0,sg:0,ph:'serve',t:1.2,dir:Math.random()<.5?1:-1,seq:0});
 function onOpen(){
-  linking=false;stopScan();
+  linking=false;stopChirp();stopMic();
   S=fresh();inGame=true;lastSeq=-1;trail=[];myX=.5;
   show('game');msg(null);fit();prevT=performance.now();requestAnimationFrame(loop);
 }
@@ -394,12 +410,6 @@ function toWorldX(clientX){const r=cv.getBoundingClientRect();let x=((clientX-r.
 cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);myX=toWorldX(e.clientX)});
 cv.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.buttons||e.pressure)myX=toWorldX(e.clientX)});
 addEventListener('keydown',e=>keys[e.key]=true);addEventListener('keyup',e=>keys[e.key]=false);
-/* opened from a scanned invite link */
-if(location.hash.startsWith('#j=')){
-  const code=location.hash;history.replaceState(null,'',location.pathname);
-  join(code).then(ok=>{if(!ok){show('menu');warn.style.display='block';warn.textContent='That invite link is broken. Ask the host for a new one.'}});
-}
-
 }
 </script>
 </body>
