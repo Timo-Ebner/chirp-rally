@@ -8,8 +8,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE: playful, a little toy-like; two friends at a table.
-   IDEA: a tabletop paddle court; phones "chirp" to find each other.
-   PICTURE: the court itself; in the lobby, a live sound ring from the mic.
+   IDEA: two phones laid top to top form one table; the ball flies between them as a chirp.
+   PICTURE: your half of the court, the net at the top edge where the other phone touches.
    COLOUR+TYPE: deep teal court, coral (you) vs sunflower (them), cream ball; Fredoka.
    LAYOUT: one full-screen column, safe-area padded, portrait first. */
 :root{--bg:#0a3536;--court:#0f5153;--line:rgba(176,232,222,.35);--me:#ff7a59;--them:#ffd166;--ball:#fff4e0;--ink:#eafbf7;--dim:#9cc9c2;color-scheme:dark}
@@ -27,25 +27,27 @@ p{margin:0;max-width:34ch;color:var(--dim)}
 button{font:600 18px Fredoka,system-ui,sans-serif;min-height:52px;padding:0 26px;border-radius:26px;border:0;background:var(--me);color:#2a0f06;cursor:pointer}
 button.alt{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}
 button.sm{font-size:15px;min-height:44px;padding:0 18px}
-button:focus-visible,input:focus-visible{outline:3px solid var(--them);outline-offset:3px}
+button:focus-visible{outline:3px solid var(--them);outline-offset:3px}
 button:active{transform:scale(.97)}
-.court-art{width:min(62vw,220px);aspect-ratio:1/1.6;border-radius:22px;background:var(--court);position:relative;box-shadow:0 18px 40px rgba(0,0,0,.35),inset 0 0 0 3px var(--line)}
-.court-art i{position:absolute;left:50%;width:42%;height:7%;border-radius:99px;transform:translateX(-50%)}
-.court-art i:nth-child(1){top:6%;background:var(--them);left:38%}
-.court-art i:nth-child(2){bottom:6%;background:var(--me);left:58%}
-.court-art b{position:absolute;left:44%;top:40%;width:10%;aspect-ratio:1;border-radius:50%;background:var(--ball);box-shadow:-14px 18px 0 -3px rgba(255,244,224,.3),-26px 34px 0 -6px rgba(255,244,224,.14)}
-.court-art::after{content:"";position:absolute;left:8%;right:8%;top:50%;border-top:3px dashed var(--line)}
+.duo{display:flex;flex-direction:column;align-items:center;gap:4px}
+.half{width:min(46vw,170px);aspect-ratio:1.6/1;background:var(--court);position:relative;box-shadow:0 14px 30px rgba(0,0,0,.35),inset 0 0 0 3px var(--line)}
+.half.top{border-radius:18px 18px 6px 6px}.half.bot{border-radius:6px 6px 18px 18px}
+.half i{position:absolute;width:40%;height:10%;border-radius:99px}
+.half.top i{top:12%;left:22%;background:var(--them)}.half.bot i{bottom:12%;left:40%;background:var(--me)}
+.half.bot b{position:absolute;left:30%;top:30%;width:11%;aspect-ratio:1;border-radius:50%;background:var(--ball);box-shadow:10px 14px 0 -3px rgba(255,244,224,.3),20px 28px 0 -6px rgba(255,244,224,.14)}
+.half.top::after{content:"";position:absolute;left:46%;bottom:-14px;width:8px;height:28px;border-radius:4px;background:repeating-linear-gradient(transparent 0 4px,rgba(255,244,224,.7) 4px 8px);z-index:1}
 .warn{background:#5a1d12;color:#ffd9cc;padding:10px 14px;border-radius:12px;font-size:14px;max-width:36ch;display:none}
 #wave{width:min(78vw,300px);aspect-ratio:1;display:block}
 #status{font:600 20px/1.2 Fredoka,system-ui,sans-serif;color:var(--ink);min-height:1.2em}
 #hint{font-size:15px}
 #game{padding:0;gap:0;justify-content:stretch}
-#hud{width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 16px 6px;font:600 18px Fredoka,system-ui,sans-serif}
+#hud{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 16px 6px;font:600 18px Fredoka,system-ui,sans-serif}
 #hud .me{color:var(--me)}#hud .them{color:var(--them)}
-#ping{font:500 13px system-ui;color:var(--dim)}
+#pill{font:500 14px/1.2 system-ui;color:var(--ink);background:rgba(255,255,255,.08);padding:6px 12px;border-radius:99px;text-align:center}
+#pill:empty{visibility:hidden}
 #stage{flex:1;width:100%;position:relative;touch-action:none}
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-#msg{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(6,32,33,.72);backdrop-filter:blur(3px)}
+#msg{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;background:rgba(6,32,33,.75);backdrop-filter:blur(3px)}
 #msg.on{display:flex}
 @media (prefers-reduced-motion:reduce){button:active{transform:none}}
 </style>
@@ -53,8 +55,8 @@ button:active{transform:scale(.97)}
 <body>
 <section class="screen on" id="menu">
   <h1>Chirp <span>Rally</span></h1>
-  <div class="court-art" aria-hidden="true"><i></i><i></i><b></b></div>
-  <p>Two phones, no game server. They pair with a silent chirp, then play directly, phone to phone.</p>
+  <div class="duo" aria-hidden="true"><div class="half top"><i></i></div><div class="half bot"><i></i><b></b></div></div>
+  <p>Lay two phones top to top: one table. The ball flies across as a chirp. No internet needed, just sound.</p>
   <div class="warn" id="warn"></div>
   <div class="row">
     <button id="bHost">Host a game</button>
@@ -66,15 +68,15 @@ button:active{transform:scale(.97)}
   <h2 id="linkTitle">Hosting</h2>
   <canvas id="wave" aria-hidden="true"></canvas>
   <div id="status" role="status">Getting ready…</div>
-  <p id="hint">Hold the phones close together with the volume turned up.</p>
+  <p id="hint"></p>
   <button class="alt sm" id="bCancel">Cancel</button>
 </section>
 
 <section class="screen" id="game">
-  <div id="hud"><span class="them" id="sThem">Them 0</span><span id="ping"></span><span class="me" id="sMe">You 0</span></div>
+  <div id="hud"><span class="them" id="sThem">Them 0</span><span id="pill" role="status"></span><span class="me" id="sMe">You 0</span></div>
   <div id="stage">
     <canvas id="cv"></canvas>
-    <div id="msg"><h2 id="msgT"></h2><div class="row" id="msgB"></div></div>
+    <div id="msg"><h2 id="msgT"></h2><p id="msgP"></p><div class="row" id="msgB"></div></div>
   </div>
 </section>
 
@@ -85,19 +87,17 @@ const $=s=>document.querySelector(s);
 const show=id=>document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const toType=(src,T)=>new T(src.buffer.slice(src.byteOffset,src.byteOffset+src.byteLength));
-const b64=a=>btoa(String.fromCharCode(...a)).replace(/=+$/,'');
-const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-const hex2=n=>n.toString(16).padStart(2,'0');
 
-/* ---------- capability check ---------- */
 const warn=$('#warn');
-if(!window.isSecureContext||!navigator.mediaDevices||!window.RTCPeerConnection){
+if(!window.isSecureContext||!navigator.mediaDevices){
   warn.style.display='block';
-  warn.textContent='This page needs HTTPS, a microphone and WebRTC. Open it from an https:// address in Safari or Chrome.';
+  warn.textContent='This page needs HTTPS and a microphone. Open it from an https:// address in Safari or Chrome.';
 }
 
 /* ---------- audio modem (ggwave) ---------- */
-let gg=null,ggI=null,actx=null,mic=null,proc=null,analyser=null,curSrc=null,txing=false;
+// mode 'u' = ultrasound (near-silent), '1' = audible. FAST for pairing, FASTEST for game messages.
+const PROTO={u:['GGWAVE_PROTOCOL_ULTRASOUND_FAST','GGWAVE_PROTOCOL_ULTRASOUND_FASTEST'],1:['GGWAVE_PROTOCOL_AUDIBLE_FAST','GGWAVE_PROTOCOL_AUDIBLE_FASTEST']};
+let gg=null,ggI=null,actx=null,mic=null,proc=null,analyser=null,curSrc=null,txing=false,txDur=1.5;
 const ggReady=typeof ggwave_factory==='function'?ggwave_factory().then(m=>gg=m):Promise.reject(new Error('sound modem failed to load'));
 ggReady.catch(()=>{});
 
@@ -106,8 +106,10 @@ async function audioInit(){
   const resumed=actx.resume();
   try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
   await resumed;await ggReady;
-  if(!ggI){try{for(const k of['GGWAVE_PROTOCOL_AUDIBLE_FAST','GGWAVE_PROTOCOL_ULTRASOUND_FAST'])gg.rxToggleProtocol(gg.ProtocolId[k],1)}catch(e){}
-    const p=gg.getDefaultParameters();p.sampleRateInp=actx.sampleRate;p.sampleRateOut=actx.sampleRate;ggI=gg.init(p)}
+  if(!ggI){
+    try{for(const k of[...PROTO.u,...PROTO[1]])gg.rxToggleProtocol(gg.ProtocolId[k],1)}catch(e){}
+    const p=gg.getDefaultParameters();p.sampleRateInp=actx.sampleRate;p.sampleRateOut=actx.sampleRate;ggI=gg.init(p);
+  }
   if(mic)return;
   mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   const src=actx.createMediaStreamSource(mic);
@@ -120,16 +122,15 @@ async function audioInit(){
   const mute=actx.createGain();mute.gain.value=0;
   src.connect(proc);proc.connect(mute);mute.connect(actx.destination);
 }
-function stopMic(){
+function stopAudio(){
+  if(curSrc){try{curSrc.stop()}catch(e){}}
   if(proc){proc.onaudioprocess=null;try{proc.disconnect()}catch(e){}}
   if(mic)mic.getTracks().forEach(t=>t.stop());
   mic=proc=analyser=null;
 }
-// mode 'u' = ultrasound (near-silent, ~15-19 kHz), '1' = audible. The mode rides in the payload's 2nd char.
-function chirp(code,mode){
+function play(text,m,fast){
   return new Promise(res=>{
-    const text=code[0]+mode+code.slice(2);
-    const w=gg.encode(ggI,text,gg.ProtocolId[mode==='u'?'GGWAVE_PROTOCOL_ULTRASOUND_FAST':'GGWAVE_PROTOCOL_AUDIBLE_FAST'],mode==='u'?80:60);
+    const w=gg.encode(ggI,text,gg.ProtocolId[PROTO[m][fast?1:0]],m==='u'?80:60);
     const f=toType(w,Float32Array);
     const buf=actx.createBuffer(1,f.length,actx.sampleRate);buf.getChannelData(0).set(f);
     const s=actx.createBufferSource();s.buffer=buf;s.connect(actx.destination);
@@ -137,276 +138,218 @@ function chirp(code,mode){
     curSrc=s;txing=true;s.start();
   });
 }
-function stopChirp(){if(curSrc){try{curSrc.stop()}catch(e){}}}
-
-/* ---------- compact SDP codec: ≤140 chars (the modem's limit) instead of ~1 KB ---------- */
-// K1,ufrag,pwd,fingerprint,cand…  cand: h/s=IPv4 host/srflx, H/S=IPv6 host/srflx, m=mDNS name (each + port)
-const MAXLEN=140;
-function v6bytes(ip){
-  if(!/^[0-9a-f:]+$/i.test(ip)||/^fe80/i.test(ip))return null;
-  const [a,b]=ip.split('::'),A=a?a.split(':'):[],B=b===undefined?null:(b?b.split(':'):[]);
-  const g=B?[...A,...Array(Math.max(0,8-A.length-B.length)).fill('0'),...B]:A;
-  if(g.length!==8)return null;
-  return g.flatMap(x=>{const n=parseInt(x,16);return[n>>8,n&255]});
-}
-function pack(kind,sdp){
-  const g=re=>(sdp.match(re)||[])[1];
-  const uf=g(/a=ice-ufrag:(\S+)/),pw=g(/a=ice-pwd:(\S+)/),fp=g(/a=fingerprint:sha-256 (\S+)/i);
-  if(!uf||!pw||!fp)throw new Error('could not read connection details');
-  const head=[kind+'1',uf,pw,b64(fp.split(':').map(h=>parseInt(h,16)))].join(',');
-  const cs=[],seen=new Set();
-  for(const m of sdp.matchAll(/a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ (host|srflx)/gi)){
-    const ip=m[1],port=+m[2],host=m[3].toLowerCase()==='host',key=ip+':'+port;
-    if(seen.has(key))continue;seen.add(key);
-    const pb=[port>>8,port&255],lo=ip.toLowerCase();let v6;
-    // order: IPv4 host, IPv4 public, IPv6, mDNS — short and most likely to work first
-    if(/^\d+\.\d+\.\d+\.\d+$/.test(ip))cs.push({o:host?0:1,t:(host?'h':'s')+b64([...ip.split('.').map(Number),...pb])});
-    else if((v6=v6bytes(ip)))cs.push({o:host?2:3,t:(host?'H':'S')+b64([...v6,...pb])});
-    else{const u=lo.replace(/\.local$/,'').replace(/-/g,'');
-      if(lo.endsWith('.local')&&/^[0-9a-f]{32}$/.test(u))cs.push({o:4,t:'m'+b64([...u.match(/../g).map(h=>parseInt(h,16)),...pb])})}
-  }
-  cs.sort((a,b)=>a.o-b.o);
-  let out=head;
-  for(const c of cs)if(out.length+1+c.t.length<=MAXLEN)out+=','+c.t;
-  if(out===head)throw new Error('no usable network address (are you online?)');
-  return out;
-}
-function unpack(text){
-  try{
-    const t=String(text).trim(),p=t.split(',');
-    if(p.length<5||p[0].length!==2||!'1u'.includes(p[0][1])||!'OA'.includes(p[0][0]))return null;
-    const fp=unb64(p[3]);if(fp.length!==32)return null;
-    const cands=p.slice(4).map(t=>{
-      const b=unb64(t.slice(1)),n=b.length,port=b[n-2]<<8|b[n-1],k=t[0];
-      if(k==='m'&&n===18){const h=[...b.slice(0,16)].map(hex2).join('');
-        return{ip:`${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}.local`,port,pr:2113937151}}
-      if('HS'.includes(k)&&n===18)return{ip:[...b.slice(0,16)].map(hex2).join('').match(/..../g).join(':'),port,pr:k==='H'?2122194687:1686052351};
-      if('hs'.includes(k)&&n===6)return{ip:[...b.slice(0,4)].join('.'),port,pr:k==='h'?2122260223:1686052607};
-      return null;
-    }).filter(Boolean);
-    if(!cands.length)return null;
-    return{k:p[0][0],m:p[0][1],uf:p[1],pw:p[2],fp:[...fp].map(x=>hex2(x).toUpperCase()).join(':'),cands,raw:t};
-  }catch(e){return null}
-}
-function buildSdp(p,setup,mid){
-  const L=['v=0','o=- '+Date.now()+' 2 IN IP4 127.0.0.1','s=-','t=0 0','a=group:BUNDLE '+mid,'a=msid-semantic: WMS',
-    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel','c=IN IP4 0.0.0.0','a=ice-ufrag:'+p.uf,'a=ice-pwd:'+p.pw,
-    'a=fingerprint:sha-256 '+p.fp,'a=setup:'+setup,'a=mid:'+mid,'a=sctp-port:5000','a=max-message-size:262144'];
-  p.cands.forEach((c,i)=>L.push(`a=candidate:${i+1} 1 udp ${c.pr} ${c.ip} ${c.port} typ host`));
-  L.push('a=end-of-candidates');
-  return L.join('\r\n')+'\r\n';
+// one phone speaker: queue transmissions so they never overlap
+let txChain=Promise.resolve();
+function tx(text,fast=true){
+  const p=txChain.then(()=>mic&&ggI?play(text,mode,fast):0).then(d=>{if(fast&&d)txDur=d;return d});
+  txChain=p.catch(()=>{});return p;
 }
 
-/* ---------- WebRTC link ---------- */
-let role=null,pc=null,dc=null,linking=false,remoteSet=false,myMid='0',offerUf=null,lastDur=6;
-function newPc(){
-  pc=new RTCPeerConnection({iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}]});
-  dc=pc.createDataChannel('g',{negotiated:true,id:0,ordered:false,maxRetransmits:0});
-  dc.onopen=onOpen;dc.onclose=()=>{if(inGame)lost()};dc.onmessage=e=>onMsg(JSON.parse(e.data));
-  const p=pc;
-  p.onconnectionstatechange=()=>{if(p!==pc)return;
-    if(p.connectionState==='failed'){setStatus('Could not connect');$('#hint').textContent='The networks blocked a direct link. Put both phones on the same Wi-Fi, then try again.'}
-    if(p.connectionState==='disconnected'&&inGame)lost()};
-}
-function gathered(){
-  return new Promise(res=>{
-    if(pc.iceGatheringState==='complete')return res();
-    const t=setTimeout(res,3000);
-    pc.addEventListener('icegatheringstatechange',()=>{if(pc&&pc.iceGatheringState==='complete'){clearTimeout(t);res()}});
-  });
-}
+/* ---------- messages (comma separated, all carry the session id) ----------
+   H,mode,sid        host invite          J,sid             guest reply
+   B,sid,who,seq,x,vx,vy,senderScore,receiverScore            ball crosses the net
+   P,sid,who,seq,senderScore,receiverScore                    sender missed: point
+   A,sid,who,seq     ack                  L,sid,who         left the game        */
+let role=null,mode='u',sid='',paired=false,mySeq=0,peerSeq=0,pending=0,lost=0;
 const setStatus=t=>$('#status').textContent=t;
-let myCode='';
-function setMyCode(c){myCode=c}
+const pill=t=>$('#pill').textContent=t;
 
+function onHeard(text){
+  if(!role)return;
+  const f=text.trim().split(',');
+  if(f[0]==='H'&&role==='g')return gotInvite(f);
+  if(f[0]==='J'&&role==='h'&&f[1]===sid&&!paired){paired=true;startGame(true);return}
+  if(f[1]!==sid||!f[2]||f[2]===role||!paired&&!(role==='g'&&f[0]==='B'))return;
+  const seq=+f[3];
+  if(f[0]==='A'){if(seq===pending)pending=0;return}
+  if(f[0]==='L'){inGame&&msg('They left',"The other phone ended the game.",[['Back to menu',leave]]);return}
+  if(f[0]!=='B'&&f[0]!=='P')return;
+  pending=0;                       // anything new from them means they got our last message
+  tx(['A',sid,role,seq].join(','));
+  if(seq<=peerSeq)return;          // a repeat we already handled
+  peerSeq=seq;
+  if(!paired){paired=true;startGame(false)}
+  if(f[0]==='B'){
+    myS=+f[8];thS=+f[7];
+    if(phase==='over')msg(null);
+    ball={x:+f[4]/1000,y:-R,vx:+f[5]/1000,vy:+f[6]/1000};arrive=performance.now();
+    phase='play';pill('');
+  }else{
+    myS=+f[5];thS=+f[4];
+    if(myS>=WIN||thS>=WIN)gameOver();else{phase='wait';pill('Point! They serve next')}
+  }
+}
+
+/* send B/P and repeat until the other phone acknowledges it */
+async function sendReliable(kind,fields){
+  const seq=++mySeq;pending=seq;lost=0;
+  const text=[kind,sid,role,seq,...fields].join(',');
+  while(pending===seq&&inGame){
+    await tx(text);
+    const until=performance.now()+txDur*1000+1800;
+    while(pending===seq&&inGame&&performance.now()<until)await sleep(50);
+    if(pending===seq&&inGame){lost++;pill(lost<4?'No answer. Sending again…':'Lost contact. Keep the phones close')}
+  }
+  if(lost&&phase==='away')pill('Ball is on their side');
+}
+
+/* ---------- pairing ---------- */
 async function startLink(r){
-  role=r;linking=true;remoteSet=false;offerUf=null;
-  $('#linkTitle').textContent=r==='host'?'Hosting':'Joining';
+  ++leaveId;role=r;paired=false;mySeq=peerSeq=pending=0;sid='';mode='u';
+  $('#linkTitle').textContent=r==='h'?'Hosting':'Joining';
   $('#hint').textContent='Hold the phones close together, volume up. You’ll hear little or nothing.';
-  setMyCode('');
   show('link');setStatus('Getting the microphone…');drawWave();
   try{await audioInit()}catch(e){
-    setStatus('Microphone needed');$('#hint').textContent='Allow microphone access for this page, then try again. ('+e.message+')';
-    return;
+    setStatus('Microphone needed');$('#hint').textContent='Allow microphone access for this page, then try again. ('+e.message+')';return;
   }
-  if(r==='host')hostFlow();else setStatus('Listening for an invite…');
-}
-async function hostFlow(){
-  try{
-    newPc();
-    await pc.setLocalDescription(await pc.createOffer());await gathered();
-    myMid=(pc.localDescription.sdp.match(/a=mid:(\S+)/)||[])[1]||'0';
-    setMyCode(pack('O',pc.localDescription.sdp));
-  }catch(e){return setStatus('Setup failed: '+e.message)}
+  if(r==='g'){setStatus('Listening for an invite…');return}
+  sid=Math.random().toString(36).slice(2,5);
   let tries=0;
-  while(linking&&!remoteSet){
-    const mode=tries++<2?'u':'1';
+  while(role==='h'&&!paired){
+    mode=tries++<2?'u':'1';
     setStatus(mode==='u'?'Sending a silent invite…':'Silent didn’t work. Chirping out loud…');
-    $('#hint').textContent=mode==='u'?'Hold the phones close together, volume up. You’ll hear little or nothing.':'Hold the phones close together with the volume turned up.';
-    lastDur=await chirp(myCode,mode);
-    if(!linking||remoteSet)break;
+    if(mode==='1')$('#hint').textContent='Hold the phones close together with the volume turned up.';
+    const d=await play(['H',mode,sid].join(','),mode,false);
+    if(paired||role!=='h')break;
     setStatus('Listening for a reply…');
-    const until=performance.now()+lastDur*1400+3000;
-    while(linking&&!remoteSet&&performance.now()<until)await sleep(100);
+    const until=performance.now()+d*1000+3500;
+    while(role==='h'&&!paired&&performance.now()<until)await sleep(100);
   }
 }
-let guestBusy=false;
-async function onHeard(text){
-  const p=unpack(text);if(!p||!linking)return;
-  if(role==='host'&&p.k==='A'&&!remoteSet&&pc){
-    remoteSet=true;stopChirp();setStatus('Heard a reply. Connecting…');
-    try{await pc.setRemoteDescription({type:'answer',sdp:buildSdp(p,'active',myMid)})}
-    catch(e){remoteSet=false;setStatus('Bad reply, still trying…')}
-  }
-  if(role==='guest'&&p.k==='O'&&!guestBusy){
-    guestBusy=true;
-    try{
-      if(p.uf!==offerUf){
-        if(pc)pc.close();
-        offerUf=p.uf;setStatus('Heard an invite. Preparing reply…');newPc();
-        await pc.setRemoteDescription({type:'offer',sdp:buildSdp(p,'actpass','0')});
-        await pc.setLocalDescription(await pc.createAnswer());await gathered();
-        setMyCode(pack('A',pc.localDescription.sdp));
-      }
-      if(linking&&pc.connectionState!=='connected'){
-        await sleep(400);setStatus(p.m==='u'?'Sending a silent reply…':'Chirping the reply…');
-        await chirp(myCode,p.m);
-        if(linking)setStatus('Connecting…');
-      }
-    }catch(e){setStatus('Setup failed: '+e.message)}
-    guestBusy=false;
-  }
+let replying=false;
+async function gotInvite(f){
+  if(paired||replying||!/^[a-z0-9]{3}$/.test(f[2]||''))return;
+  replying=true;sid=f[2];mode=f[1]==='u'?'u':'1';
+  await sleep(300);setStatus(mode==='u'?'Sending a silent reply…':'Chirping the reply…');
+  await play(['J',sid].join(','),mode,false);
+  if(!paired)setStatus('Replied. Waiting for the serve…');
+  replying=false;
 }
-function resetLink(){
-  linking=false;stopChirp();stopMic();
-  if(pc)pc.close();pc=dc=null;remoteSet=false;offerUf=null;inGame=false;
+let leaveId=0;
+function leave(){
+  const bye=inGame&&sid&&role?['L',sid,role].join(','):null,id=++leaveId;
+  inGame=false;paired=false;role=null;msg(null);show('menu');
+  (bye?tx(bye):Promise.resolve()).finally(()=>{if(id===leaveId&&!role)stopAudio()});   // say goodbye, then free the mic
 }
-$('#bHost').onclick=()=>startLink('host');
-$('#bJoin').onclick=()=>startLink('guest');
-$('#bCancel').onclick=()=>{resetLink();show('menu')};
+$('#bHost').onclick=()=>startLink('h');
+$('#bJoin').onclick=()=>startLink('g');
+$('#bCancel').onclick=()=>{role=null;stopAudio();show('menu')};
 
 /* lobby visual: mic waveform as a ring, pulsing while we transmit */
 const wv=$('#wave'),wx=wv.getContext('2d');let td=new Uint8Array(512);
 function drawWave(){
   if(!$('#link').classList.contains('on'))return;
   const d=devicePixelRatio||1,S=wv.clientWidth*d;if(wv.width!==S){wv.width=wv.height=S}
-  const c=S/2,R=S*.3,t=performance.now()/1000;
+  const c=S/2,Rr=S*.3,t=performance.now()/1000;
   wx.clearRect(0,0,S,S);
-  if(txing)for(let i=0;i<3;i++){const k=(t*.8+i/3)%1;wx.strokeStyle=`rgba(255,122,89,${.6*(1-k)})`;wx.lineWidth=3*d;wx.beginPath();wx.arc(c,c,R+k*S*.18,0,7);wx.stroke()}
+  if(txing)for(let i=0;i<3;i++){const k=(t*.8+i/3)%1;wx.strokeStyle=`rgba(255,122,89,${.6*(1-k)})`;wx.lineWidth=3*d;wx.beginPath();wx.arc(c,c,Rr+k*S*.18,0,7);wx.stroke()}
   if(analyser)analyser.getByteTimeDomainData(td);
   wx.beginPath();
-  for(let i=0;i<=128;i++){const a=i/128*Math.PI*2,v=analyser?(td[(i*4)%512]-128)/128:0,r=R+v*S*.22+Math.sin(a*6+t*2)*2*d;
+  for(let i=0;i<=128;i++){const a=i/128*Math.PI*2,v=analyser?(td[(i*4)%512]-128)/128:0,r=Rr+v*S*.22+Math.sin(a*6+t*2)*2*d;
     wx.lineTo(c+Math.cos(a)*r,c+Math.sin(a)*r)}
   wx.closePath();wx.fillStyle='#0f5153';wx.fill();wx.strokeStyle=txing?'#ff7a59':'#ffd166';wx.lineWidth=4*d;wx.stroke();
   wx.fillStyle='#fff4e0';wx.beginPath();wx.arc(c,c,S*.04,0,7);wx.fill();
   requestAnimationFrame(drawWave);
 }
 
-/* ---------- game (host is authoritative, guest predicts own paddle) ---------- */
-const W=1,H=1.6,PW=.26,PH=.032,PY=.08,R=.022,WIN=7,V0=.85,VMAX=2.3;
-let S,inGame=false,myX=.5,lastSeq=-1,recvAt=0,rtt=0,trail=[],keys={},prevT=0,acc=0,pingT=0;
-const fresh=()=>({bx:.5,by:H/2,vx:0,vy:0,hx:.5,gx:.5,sh:0,sg:0,ph:'serve',t:1.2,dir:Math.random()<.5?1:-1,seq:0});
-function onOpen(){
-  linking=false;stopChirp();stopMic();
-  S=fresh();inGame=true;lastSeq=-1;trail=[];myX=.5;
-  show('game');msg(null);fit();prevT=performance.now();requestAnimationFrame(loop);
+/* ---------- game: each phone is one half of the table ----------
+   The net is the top edge of the screen. The phones lie top to top, so the
+   other phone sees everything mirrored: x -> 1-x, vx -> -vx. */
+const W=1,H=1.45,PW=.3,PH=.034,PY=.1,R=.026,WIN=7,V0=.6,VMAX=1.25;
+let inGame=false,phase='wait',ball=null,serveT=0,myS=0,thS=0,myX=.5,trail=[],keys={},prevT=0,arrive=0,away=0,awayFrom=null;
+function startGame(iServe){
+  inGame=true;myS=thS=0;ball=null;trail=[];myX=.5;phase='wait';
+  show('game');msg(null);fit();prevT=performance.now();
+  pill('Lay the phones top to top, screens up');
+  if(iServe)serve(3);
+  requestAnimationFrame(loop);
 }
-function send(a){if(dc&&dc.readyState==='open'&&dc.bufferedAmount<16384)dc.send(JSON.stringify(a))}
-const rd=v=>Math.round(v*1e4)/1e4;
-function onMsg(m){
-  if(m[0]==='s'&&role==='guest'){if(m[1]<=lastSeq)return;lastSeq=m[1];recvAt=performance.now();
-    const g=S.gx;[,S.seq,S.bx,S.by,S.vx,S.vy,S.hx,,S.sh,S.sg,S.ph]=m;S.gx=g;}
-  else if(m[0]==='p'&&role==='host')S.gx=Math.min(1,Math.max(0,+m[1]||0));
-  else if(m[0]==='r'&&role==='host')rematch();
-  else if(m[0]==='k')send(['K',m[1]]);
-  else if(m[0]==='K')rtt=performance.now()-m[1];
-}
-function launch(){const a=(Math.random()-.5)*1;S.vx=V0*Math.sin(a);S.vy=S.dir*V0*Math.cos(a);S.ph='play'}
-function point(loser){
-  if(S.sh>=WIN||S.sg>=WIN){S.ph='over';return}
-  Object.assign(S,{bx:.5,by:H/2,vx:0,vy:0,ph:'serve',t:1,dir:loser==='h'?1:-1});
-}
-function bounce(px,up){
-  const off=Math.max(-1,Math.min(1,(S.bx-px)/(PW/2))),sp=Math.min(VMAX,Math.hypot(S.vx,S.vy)*1.06),a=off*1.0;
-  S.vx=sp*Math.sin(a);S.vy=(up?-1:1)*sp*Math.cos(a);
-  if('vibrate'in navigator)try{navigator.vibrate(12)}catch(e){}
-}
+function serve(delay){ball={x:.5,y:H*.6,vx:0,vy:0};phase='serve';serveT=delay}
 function step(dt){
-  if(S.ph==='serve'){S.t-=dt;if(S.t<=0)launch();return}
-  if(S.ph!=='play')return;
-  S.bx+=S.vx*dt;S.by+=S.vy*dt;
-  if(S.bx<R){S.bx=R;S.vx=Math.abs(S.vx)}if(S.bx>W-R){S.bx=W-R;S.vx=-Math.abs(S.vx)}
-  const yb=H-PY,yt=PY;
-  if(S.vy>0&&S.by+R>=yb-PH/2&&S.by-R<=yb+PH/2&&Math.abs(S.bx-S.hx)<=PW/2+R){S.by=yb-PH/2-R;bounce(S.hx,true)}
-  if(S.vy<0&&S.by-R<=yt+PH/2&&S.by+R>=yt-PH/2&&Math.abs(S.bx-S.gx)<=PW/2+R){S.by=yt+PH/2+R;bounce(S.gx,false)}
-  if(S.by>H+R*2){S.sg++;point('h')}else if(S.by<-R*2){S.sh++;point('g')}
+  if(phase==='serve'){serveT-=dt;if(serveT<=0){const a=(Math.random()-.5)*.8;ball.vx=V0*Math.sin(a);ball.vy=-V0*Math.cos(a);phase='play';pill('')}return}
+  if(phase!=='play')return;
+  const b=ball;b.x+=b.vx*dt;b.y+=b.vy*dt;
+  if(b.x<R){b.x=R;b.vx=Math.abs(b.vx)}if(b.x>W-R){b.x=W-R;b.vx=-Math.abs(b.vx)}
+  const py=H-PY;
+  if(b.vy>0&&b.y+R>=py-PH/2&&b.y-R<=py+PH/2&&Math.abs(b.x-myX)<=PW/2+R){
+    b.y=py-PH/2-R;
+    const off=Math.max(-1,Math.min(1,(b.x-myX)/(PW/2))),sp=Math.min(VMAX,Math.hypot(b.vx,b.vy)*1.05),a=off*.95;
+    b.vx=sp*Math.sin(a);b.vy=-sp*Math.cos(a);
+    if('vibrate'in navigator)try{navigator.vibrate(12)}catch(e){}
+  }
+  if(b.y<-R&&b.vy<0){              // over the net: hand the ball to the other phone
+    phase='away';away=performance.now();awayFrom={x:b.x,vx:b.vx};trail=[];
+    pill('Ball is flying to their side…');
+    sendReliable('B',[Math.round((1-b.x)*1000),Math.round(-b.vx*1000),Math.round(-b.vy*1000),myS,thS]);
+    ball=null;
+  }else if(b.y>H+R*2){             // missed
+    thS++;ball=null;trail=[];
+    if(thS>=WIN){sendReliable('P',[myS,thS]);gameOver()}
+    else{pill('Their point. Your serve');sendReliable('P',[myS,thS]);serve(2)}
+  }
 }
-function rematch(){if(role==='host'){S=fresh();msg(null)}else send(['r'])}
-function msg(t,btns){
-  $('#msg').classList.toggle('on',!!t);$('#msgT').textContent=t||'';
+function gameOver(){
+  phase='over';ball=null;
+  const won=myS>thS;
+  msg(won?'You win!':'They win',`${myS} – ${thS}`,won?[['Leave',leave,1]]:[['Rematch',rematch],['Leave',leave,1]]);
+  if(won)$('#msgP').textContent=`${myS} – ${thS}. Waiting for them to start a rematch…`;
+}
+function rematch(){myS=thS=0;msg(null);serve(1.5)}
+function msg(t,p,btns){
+  $('#msg').classList.toggle('on',!!t);$('#msgT').textContent=t||'';$('#msgP').textContent=p||'';
   const b=$('#msgB');b.innerHTML='';
   (btns||[]).forEach(([l,f,alt])=>{const e=document.createElement('button');e.textContent=l;if(alt)e.className='alt';e.onclick=f;b.appendChild(e)});
 }
-function lost(){if(!inGame)return;inGame=false;msg('Connection lost',[['Back to menu',()=>{resetLink();show('menu')}]])}
-
 function loop(now){
   if(!inGame)return;
   const dt=Math.min(.05,(now-prevT)/1000);prevT=now;
   const kd=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0);
-  if(kd)myX=Math.min(1,Math.max(0,myX+kd*1.6*dt*(role==='guest'?-1:1)));
-  if(role==='host'){
-    S.hx=myX;acc+=dt;while(acc>=1/120){step(1/120);acc-=1/120}
-    send(['s',++S.seq,rd(S.bx),rd(S.by),rd(S.vx),rd(S.vy),rd(S.hx),rd(S.gx),S.sh,S.sg,S.ph]);
-  }else{S.gx=myX;send(['p',rd(myX)])}
-  if(now-pingT>1000){pingT=now;send(['k',now])}
-  // guest: extrapolate the ball a little to hide latency
-  let bx=S.bx,by=S.by;
-  if(role==='guest'&&S.ph==='play'){const a=Math.min(.1,(now-recvAt)/1000);bx+=S.vx*a;by+=S.vy*a;bx=Math.min(W-R,Math.max(R,bx))}
-  trail.push([bx,by]);if(trail.length>9)trail.shift();
-  if(S.ph!=='play')trail=[];
-  draw(bx,by);hud();
+  if(kd)myX=Math.min(1,Math.max(0,myX+kd*1.4*dt));
+  for(let i=0;i<4;i++)step(dt/4);
+  if(ball&&phase==='play'){trail.push([ball.x,ball.y]);if(trail.length>9)trail.shift()}
+  $('#sMe').textContent='You '+myS;$('#sThem').textContent='Them '+thS;
+  draw(now);
   requestAnimationFrame(loop);
 }
-let shownPh='';
-function hud(){
-  const me=role==='host'?S.sh:S.sg,them=role==='host'?S.sg:S.sh;
-  $('#sMe').textContent='You '+me;$('#sThem').textContent='Them '+them;
-  $('#ping').textContent=rtt?Math.round(rtt)+' ms':'';
-  if(S.ph!==shownPh){shownPh=S.ph;
-    if(S.ph==='over')msg(me>them?'You win!':'They win',[['Rematch',rematch],['Leave',()=>{resetLink();show('menu')},1]]);
-    else msg(null);}
-}
 
-/* drawing: each player sees their own paddle at the bottom */
+/* drawing */
 const cv=$('#cv'),cx=cv.getContext('2d');let sc=1,ox=0,oy=0,dpr=1;
 function fit(){
   dpr=devicePixelRatio||1;const r=cv.getBoundingClientRect();
   cv.width=r.width*dpr;cv.height=r.height*dpr;
-  const m=14*dpr;sc=Math.min((cv.width-2*m)/W,(cv.height-2*m)/H);
-  ox=(cv.width-W*sc)/2;oy=(cv.height-H*sc)/2;
+  const m=12*dpr;sc=Math.min((cv.width-2*m)/W,(cv.height-m)/H);
+  ox=(cv.width-W*sc)/2;oy=0;
 }
 const roStage=new ResizeObserver(fit);roStage.observe($('#stage'));
 function rr(x,y,w,h,r){cx.beginPath();cx.roundRect?cx.roundRect(x,y,w,h,r):cx.rect(x,y,w,h)}
-function draw(bx,by){
+function dot(x,y,r,col){cx.fillStyle=col;cx.beginPath();cx.arc(x,y,r,0,7);cx.fill()}
+function draw(now){
   cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);
-  if(role==='guest')cx.setTransform(-sc,0,0,-sc,ox+W*sc,oy+H*sc);else cx.setTransform(sc,0,0,sc,ox,oy);
-  rr(0,0,W,H,.06);cx.fillStyle='#0f5153';cx.fill();
-  cx.lineWidth=.008;cx.strokeStyle='rgba(176,232,222,.35)';cx.stroke();
-  cx.setLineDash([.03,.025]);cx.beginPath();cx.moveTo(.06,H/2);cx.lineTo(W-.06,H/2);cx.stroke();cx.setLineDash([]);
-  cx.beginPath();cx.arc(W/2,H/2,.12,0,7);cx.stroke();
-  const pad=(x,y,col)=>{cx.fillStyle='rgba(0,0,0,.25)';rr(x-PW/2+.006,y-PH/2+.01,PW,PH,PH/2);cx.fill();
-    cx.fillStyle=col;rr(x-PW/2,y-PH/2,PW,PH,PH/2);cx.fill();
-    cx.fillStyle='rgba(255,255,255,.35)';rr(x-PW/2+.02,y-PH/2+.005,PW-.04,PH*.28,PH*.14);cx.fill()};
-  pad(S.hx,H-PY,role==='host'?'#ff7a59':'#ffd166');
-  pad(S.gx,PY,role==='host'?'#ffd166':'#ff7a59');
-  trail.forEach(([x,y],i)=>{cx.fillStyle=`rgba(255,244,224,${(i+1)/trail.length*.25})`;cx.beginPath();cx.arc(x,y,R*(.4+.6*(i+1)/trail.length),0,7);cx.fill()});
-  if(S.ph==='serve'){const k=.5+.5*Math.sin(performance.now()/120);cx.globalAlpha=.5+.5*k}
-  cx.fillStyle='rgba(0,0,0,.25)';cx.beginPath();cx.arc(bx+.006,by+.01,R,0,7);cx.fill();
-  cx.fillStyle='#fff4e0';cx.beginPath();cx.arc(bx,by,R,0,7);cx.fill();cx.globalAlpha=1;
+  cx.setTransform(sc,0,0,sc,ox,oy);
+  rr(0,0,W,H,[0,0,.06,.06]);cx.fillStyle='#0f5153';cx.fill();
+  const g=cx.createLinearGradient(0,0,0,.35);g.addColorStop(0,'rgba(255,209,102,.16)');g.addColorStop(1,'rgba(255,209,102,0)');
+  cx.fillStyle=g;cx.fillRect(0,0,W,.35);
+  cx.lineWidth=.008;cx.strokeStyle='rgba(176,232,222,.35)';
+  cx.beginPath();cx.moveTo(0,0);cx.lineTo(0,H-.06);cx.moveTo(W,0);cx.lineTo(W,H-.06);cx.stroke();
+  cx.setLineDash([.02,.016]);cx.lineWidth=.014;cx.strokeStyle='rgba(255,244,224,.55)';
+  cx.beginPath();cx.moveTo(0,.007);cx.lineTo(W,.007);cx.stroke();cx.setLineDash([]);
+  // paddle
+  const py=H-PY;
+  cx.fillStyle='rgba(0,0,0,.25)';rr(myX-PW/2+.006,py-PH/2+.01,PW,PH,PH/2);cx.fill();
+  cx.fillStyle='#ff7a59';rr(myX-PW/2,py-PH/2,PW,PH,PH/2);cx.fill();
+  cx.fillStyle='rgba(255,255,255,.35)';rr(myX-PW/2+.02,py-PH/2+.005,PW-.04,PH*.28,PH*.14);cx.fill();
+  // ball leaving: shrinks away over the net
+  if(phase==='away'&&awayFrom){const k=Math.min(1,(now-away)/450);if(k<1){cx.globalAlpha=1-k;dot(awayFrom.x+awayFrom.vx*k*.1,-R-k*.04,R*(1-k*.6),'#fff4e0');cx.globalAlpha=1}}
+  if(!ball)return;
+  trail.forEach(([x,y],i)=>dot(x,y,R*(.4+.6*(i+1)/trail.length),`rgba(255,244,224,${(i+1)/trail.length*.25})`));
+  let s=1;const k=(now-arrive)/300;if(k<1)s=1.8-.8*k;                 // drops in from above
+  if(phase==='serve')cx.globalAlpha=.55+.45*Math.sin(now/120);
+  dot(ball.x+.006*s,ball.y+.012*s,R,'rgba(0,0,0,.25)');
+  dot(ball.x,ball.y,R*s,'#fff4e0');cx.globalAlpha=1;
 }
 
 /* input: finger x = paddle x */
-function toWorldX(clientX){const r=cv.getBoundingClientRect();let x=((clientX-r.left)*dpr-ox)/sc;if(role==='guest')x=W-x;return Math.min(1,Math.max(0,x))}
+function toWorldX(clientX){const r=cv.getBoundingClientRect();return Math.min(1,Math.max(0,((clientX-r.left)*dpr-ox)/sc))}
 cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);myX=toWorldX(e.clientX)});
 cv.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.buttons||e.pressure)myX=toWorldX(e.clientX)});
 addEventListener('keydown',e=>keys[e.key]=true);addEventListener('keyup',e=>keys[e.key]=false);
