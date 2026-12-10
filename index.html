@@ -190,10 +190,10 @@ function tx(text,{fast=true,m,when}={}){
    L,sid,id                                        player gone
    roster = id+score pairs, e.g. "a3b0c5". Scores only rise within a round, so merging takes the max.
    fx = host's special-ball setting: version + enabled kinds, e.g. "4mfs". Higher version wins.
-   kind = n normal, m multiball, f fireball, t teleport, r rainbow comet, s shine. Upper case = bonus ball
+   kind = n normal, m multiball, f fireball, t teleport, r rainbow comet, s shine, z frozen. Upper case = bonus ball
    (an extra one: when it's missed nobody re-serves, so the table drifts back to one ball). */
 const COLORS=[['Coral','#ff7a59'],['Sun','#ffd166'],['Mint','#5ee0b0'],['Sky','#6cc4ff'],['Plum','#c58cff'],['Rose','#ff8fb8'],['Lime','#b8e65c'],['Sand','#e8c39e']];
-const KINDS=[['m','Multiball','Splits in two when it’s hit'],['f','Fireball','Flies much faster'],['t','Teleport ball','Blinks and jumps sideways'],['r','Rainbow comet','Trails a long rainbow tail'],['s','Shine ball','Glows and lights up the court']];
+const KINDS=[['m','Multiball','Splits in two when it’s hit'],['f','Fireball','Flies much faster'],['t','Teleport ball','Blinks and jumps sideways'],['r','Rainbow comet','Trails a long rainbow tail'],['s','Shine ball','Glows and lights up the court'],['z','Frozen ball','Freezes the paddle it lands on. Rub fast to thaw']];
 const KNAME=Object.fromEntries(KINDS.map(([k,n])=>[k,n]));
 const idx=id=>id.charCodeAt(0)-97;
 const col=id=>COLORS[idx(id)%8][1];
@@ -205,7 +205,7 @@ let isHost=false,fxv=0,fxOn=new Set();
 const encRoster=()=>[...roster].map(([k,v])=>k+Math.min(9,v)).join('');
 const encFx=()=>fxv+[...fxOn].join('');
 function mergeFx(str){
-  const m=/^(\d+)([mftrs]*)$/.exec(String(str||''));if(!m||+m[1]<=fxv)return;
+  const m=/^(\d+)([mftrsz]*)$/.exec(String(str||''));if(!m||+m[1]<=fxv)return;
   fxv=+m[1];fxOn=new Set(m[2]);
   if(!isHost)pill(fxOn.size?`Special balls on: ${[...fxOn].map(k=>KNAME[k]).join(', ')}`:'Special balls off');
 }
@@ -271,10 +271,11 @@ function onHeard(text){
   if(seq<=(peerSeq[from]||0))return;      // a repeat we already handled
   peerSeq[from]=seq;
   if(phase==='over')return;
-  const kc=f[9]||'n',k=/^[mftrs]$/i.test(kc)?kc.toLowerCase():'n',bonus=kc!==kc.toLowerCase();
+  const kc=f[9]||'n',k=/^[mftrsz]$/i.test(kc)?kc.toLowerCase():'n',bonus=kc!==kc.toLowerCase();
   const sp=Math.min(VMAX,Math.max(V0,+f[5]/1000||V0)),a=(Math.random()-.5)*1.1;
   balls.push(mkBall(R+Math.random()*(W-2*R),-R,sp*Math.sin(a),sp*Math.cos(a),k,from,bonus));
   pill(k==='n'?`From ${tag(from)}!`:`${KNAME[k]} from ${tag(from)}!`);
+  if(k==='z')freeze();
 }
 
 /* a ball to a random other player; repeat until acked; if they never answer, they're gone: pick another */
@@ -395,7 +396,7 @@ const W=1,H=1.45,PW=.3,PH=.034,PY=.1,R=.026,WIN=7,V0=.6,VMAX=1.25,FIRE=1.55;
 let inGame=false,phase='play',balls=[],myX=.5,keys={},prevT=0,away=0,aways=[];
 function mkBall(x,y,vx,vy,k,from,bonus){return{x,y,vx,vy,k,from,bonus,serveT:0,arrive:performance.now(),tr:[],tpT:performance.now(),tp:null}}
 function startGame(){
-  inGame=true;balls=[];aways=[];myX=.5;phase='play';lastHeard=performance.now();
+  inGame=true;balls=[];aways=[];myX=.5;phase='play';ice=0;drips=[];puffs=[];lastHeard=performance.now();
   $('#bFx').hidden=!isHost;
   show('game');msg(null);fit();hud();prevT=performance.now();requestAnimationFrame(loop);
 }
@@ -423,7 +424,7 @@ function step(dt,now){
   if(phase!=='play')return;
   for(const b of[...balls]){
     if(b.serveT>0){b.serveT-=dt;if(b.serveT<=0){const a=(Math.random()-.5)*.8;b.vx=V0*Math.sin(a);b.vy=-V0*Math.cos(a)}continue}
-    const m=b.k==='f'?FIRE:1;
+    const m=b.k==='f'?FIRE:b.k==='z'?.8:1;   // frozen balls fly slower: time to thaw
     b.x+=b.vx*dt*m;b.y+=b.vy*dt*m;
     if(b.x<R){b.x=R;b.vx=Math.abs(b.vx)}if(b.x>W-R){b.x=W-R;b.vx=-Math.abs(b.vx)}
     // teleport: every ~0.9 s it jumps sideways, but never right in front of the paddle
@@ -480,7 +481,8 @@ function loop(now){
   if(!inGame)return;
   const dt=Math.min(.05,(now-prevT)/1000);prevT=now;
   const kd=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0);
-  if(kd)myX=Math.min(1,Math.max(0,myX+kd*1.4*dt));
+  if(kd&&!ice)myX=Math.min(1,Math.max(0,myX+kd*1.4*dt));
+  iceTick(dt,now);
   for(let i=0;i<4;i++)step(dt/4,now);
   for(const b of balls)if(b.serveT<=0){b.tr.push([b.x,b.y]);const L=b.k==='r'?26:b.k==='f'?14:9;while(b.tr.length>L)b.tr.shift()}
   // alone, but others were here before? keep calling out so a split table finds itself again
@@ -506,13 +508,14 @@ const roStage=new ResizeObserver(fit);roStage.observe($('#stage'));
 function rr(x,y,w,h,r){cx.beginPath();cx.roundRect?cx.roundRect(x,y,w,h,r):cx.rect(x,y,w,h)}
 function dot(x,y,r,c){cx.fillStyle=c;cx.beginPath();cx.arc(x,y,r,0,7);cx.fill()}
 function glow(x,y,r,rgb,a){const g=cx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(${rgb},${a})`);g.addColorStop(1,`rgba(${rgb},0)`);dot(x,y,r,g)}
-const KCOL={n:'#fff4e0',m:'#fff4e0',t:'#c58cff',r:'#ffffff',s:'#fff1a8',f:'#ffb347'};
+const KCOL={n:'#fff4e0',m:'#fff4e0',t:'#c58cff',r:'#ffffff',s:'#fff1a8',f:'#ffb347',z:'#cdeeff'};
 function drawBall(b,now){
   let s=1;const k=(now-b.arrive)/300;if(k<1&&k>=0)s=1.8-.8*k;              // drops in from above
   let alpha=b.serveT>0?.55+.45*Math.sin(now/120):1;
   const tr=b.tr,n=tr.length;
   if(b.k==='r')tr.forEach(([x,y],i)=>{const q=(i+1)/n;dot(x,y,R*(.25+.85*q),`hsla(${(now/4+i*15)%360},95%,65%,${q*.8})`)});
   else if(b.k==='f')tr.forEach(([x,y],i)=>{const q=(i+1)/n;dot(x+Math.sin(now/40+i*2.3)*.008,y,R*(.3+.95*q),`hsla(${8+q*42},100%,${45+q*15}%,${q*.65})`)});
+  else if(b.k==='z')tr.forEach(([x,y],i)=>{const q=(i+1)/n;dot(x+Math.sin(i*2.1)*.01,y,R*.28*q+.003,`rgba(220,245,255,${q*.7})`)});
   else tr.forEach(([x,y],i)=>{const q=(i+1)/n;dot(x,y,R*(.4+.6*q),b.k==='t'?`rgba(197,140,255,${q*.3})`:`rgba(255,244,224,${q*.25})`)});
   if(b.k==='s'){const p=1+.25*Math.sin(now/180);glow(b.x,b.y,R*8*p,'255,236,150',.5);glow(b.x,b.y,R*2.6,'255,250,220',.9)}
   if(b.k==='f')glow(b.x,b.y,R*3.2,'255,120,40',.45);
@@ -527,6 +530,8 @@ function drawBall(b,now){
   else dot(b.x,b.y,R*s,KCOL[b.k]||KCOL.n);
   if(b.k==='m'){dot(b.x-R*.38*s,b.y,R*.3*s,'#5ee0b0');dot(b.x+R*.38*s,b.y,R*.3*s,'#5ee0b0')}
   if(b.k==='r')dot(b.x-R*.3,b.y-R*.3,R*.35,'rgba(255,255,255,.9)');
+  if(b.k==='z'){glow(b.x,b.y,R*2.4,'190,230,255',.35);cx.strokeStyle='#5aa9e6';cx.lineWidth=.004;const a0=now/900;
+    cx.beginPath();for(let i=0;i<3;i++){const a=a0+i*Math.PI/3,dx=Math.cos(a)*R*.8*s,dy=Math.sin(a)*R*.8*s;cx.moveTo(b.x-dx,b.y-dy);cx.lineTo(b.x+dx,b.y+dy)}cx.stroke()}
   if(b.bonus){cx.strokeStyle='rgba(255,244,224,.55)';cx.lineWidth=.005;cx.beginPath();cx.arc(b.x,b.y,R*s*1.4,0,7);cx.stroke()}
   cx.globalAlpha=1;
 }
@@ -543,17 +548,88 @@ function draw(now){
   const py=H-PY,mc=myId?col(myId):'#ff7a59';
   cx.fillStyle='rgba(0,0,0,.25)';rr(myX-PW/2+.006,py-PH/2+.01,PW,PH,PH/2);cx.fill();
   cx.fillStyle=mc;rr(myX-PW/2,py-PH/2,PW,PH,PH/2);cx.fill();
+  if(ice>0){cx.fillStyle=`rgba(170,215,250,${ice*.55})`;rr(myX-PW/2,py-PH/2,PW,PH,PH/2);cx.fill()}
   cx.fillStyle='rgba(255,255,255,.35)';rr(myX-PW/2+.02,py-PH/2+.005,PW-.04,PH*.28,PH*.14);cx.fill();
   aways=aways.filter(a=>now-a.t<450);
   for(const a of aways){const k=(now-a.t)/450;cx.globalAlpha=1-k;dot(a.x+a.vx*k*.1,-R-k*.04,R*(1-k*.6),KCOL[a.k]||KCOL.n);cx.globalAlpha=1}
   for(const b of balls)drawBall(b,now);
+  drawIce(now);
+}
+
+/* ---------- frozen paddle: rub the screen fast to thaw it ---------- */
+let ice=0,lastRub=0,heat=0,rubLast=null,cracks=[],drips=[],puffs=[];
+function freeze(){
+  if(phase!=='play')return;
+  ice=1;heat=0;rubLast=null;drips=[];puffs=[];
+  // cracks are pre-drawn and appear one by one as the ice weakens (t = ice level where each shows up)
+  cracks=Array.from({length:9},(_,i)=>{
+    let x=(Math.random()*2-1)*.9,y=Math.random()<.5?-1:1;const pts=[[x,y]];
+    for(let j=0;j<4;j++){x+=(Math.random()-.5)*.35;y*=.45;pts.push([x,y+(Math.random()-.5)*.3])}
+    return{t:.9-i*.09,pts};
+  });
+  pill('Frozen! Rub the screen fast to thaw your paddle');
+  if('vibrate'in navigator)try{navigator.vibrate([40,40,40])}catch(e){}
+}
+function rub(e){
+  const now=performance.now(),r=cv.getBoundingClientRect();
+  if(rubLast){
+    const d=Math.hypot(e.clientX-rubLast.x,e.clientY-rubLast.y)/r.width,dt=Math.max(8,now-rubLast.t)/1000;
+    if(d/dt>1.1){                                  // only fast rubbing counts: about 3 screen widths to thaw
+      ice=Math.max(0,ice-d*.3);lastRub=now;heat=Math.min(1,heat+d*.9);
+      if(Math.random()<d*8)drips.push({x:myX+(Math.random()-.5)*(PW+.04),y:H-PY+PH/2+.01,vy:0,life:1});
+      if(Math.random()<d*5)puffs.push({x:myX+(Math.random()-.5)*PW,y:H-PY-PH,life:1});
+      if(ice===0)thawed();
+    }
+  }
+  rubLast={x:e.clientX,y:e.clientY,t:now};
+}
+function thawed(){ice=0;pill('Thawed! Back in the game');if('vibrate'in navigator)try{navigator.vibrate(20)}catch(e){}}
+function iceTick(dt,now){
+  if(ice>0&&now-lastRub>450)ice=Math.min(1,ice+.035*dt);    // stop rubbing and it slowly refreezes
+  heat=Math.max(0,heat-dt*1.5);
+  if(ice>0&&ice<1&&Math.random()<dt*ice*1.5)drips.push({x:myX+(Math.random()-.5)*(PW+.03),y:H-PY+PH/2+.01,vy:0,life:1});
+  for(const p of drips){p.vy+=dt*2.2;p.y+=p.vy*dt;p.life-=dt*.9}
+  for(const p of puffs){p.y-=dt*.12;p.life-=dt*1.4}
+  drips=drips.filter(p=>p.life>0&&p.y<H);puffs=puffs.filter(p=>p.life>0);
+}
+function drawIce(now){
+  const py=H-PY;
+  if(ice>0){
+    const pad=.008+.034*ice,w=PW+pad*2,h=PH+pad*1.6,x=myX-w/2,y=py-h/2-.004*ice,rad=.008+.018*(1-ice);
+    // the block: thick, pale and sharp-cornered when fresh; thinner, clearer and rounder as it melts
+    const g=cx.createLinearGradient(0,y,0,y+h);
+    g.addColorStop(0,`rgba(232,248,255,${.35+.5*ice})`);g.addColorStop(1,`rgba(140,200,240,${.3+.45*ice})`);
+    cx.fillStyle=g;rr(x,y,w,h,rad);cx.fill();
+    cx.strokeStyle=`rgba(255,255,255,${.35+.5*ice})`;cx.lineWidth=.004;cx.stroke();
+    cx.fillStyle=`rgba(215,240,255,${.25+.6*ice})`;
+    for(let i=0;i<9;i++){const ix=x+w*(i+.5)/9,L=(.008+.014*((i*53)%7)/7)*ice;   // frost spikes on top
+      cx.beginPath();cx.moveTo(ix-.006,y+.002);cx.lineTo(ix+(i%2?.003:-.003),y-L);cx.lineTo(ix+.006,y+.002);cx.fill()}
+    for(let i=0;i<7;i++){const ix=x+w*(i+.5)/7,L=(.01+.026*((i*37)%5)/5)*ice;     // icicles underneath shrink
+      cx.beginPath();cx.moveTo(ix-.007,y+h-.002);cx.lineTo(ix+.007,y+h-.002);cx.lineTo(ix,y+h+L);cx.fill()}
+    cx.strokeStyle='rgba(255,255,255,.8)';cx.lineWidth=.0035;                          // cracks spread as it weakens
+    for(const c of cracks)if(ice<c.t){cx.beginPath();c.pts.forEach(([px,qy],i)=>{const X=myX+px*w/2,Y=py+qy*h/2;i?cx.lineTo(X,Y):cx.moveTo(X,Y)});cx.stroke()}
+    cx.fillStyle=`rgba(255,255,255,${.4*ice})`;rr(x+.012,y+.006,w*.42,h*.2,.006);cx.fill();   // glossy highlight
+    if(heat>0){cx.fillStyle=`rgba(255,180,120,${heat*.18})`;rr(x,y,w,h,rad);cx.fill()}      // rubbing warms it
+    // frost creeping in from the screen edges
+    const v=cx.createRadialGradient(W/2,H*.55,H*.25,W/2,H*.55,H*.85);
+    v.addColorStop(0,'rgba(200,235,255,0)');v.addColorStop(1,`rgba(200,235,255,${.38*ice})`);
+    cx.fillStyle=v;cx.fillRect(0,0,W,H);
+  }
+  for(const p of drips){cx.fillStyle=`rgba(170,220,255,${p.life*.8})`;cx.beginPath();cx.ellipse(p.x,p.y,.0045,.0075+p.vy*.004,0,0,7);cx.fill()}
+  for(const p of puffs){glow(p.x,p.y,.03*(1.6-p.life),'255,255,255',.35*p.life)}
+  if(ice>0){                                       // label in screen pixels so it stays crisp
+    cx.save();cx.setTransform(1,0,0,1,0,0);
+    cx.font=`600 ${15*dpr}px Fredoka, system-ui, sans-serif`;cx.textAlign='center';
+    cx.fillStyle='#eaf7ff';cx.fillText(`Ice ${Math.ceil(ice*100)}%  ·  rub fast!`,ox+myX*sc,oy+(H-PY-PH*2.6)*sc);
+    cx.restore();
+  }
 }
 
 /* input: finger x = paddle x */
 function toWorldX(clientX){const r=cv.getBoundingClientRect();return Math.min(1,Math.max(0,((clientX-r.left)*dpr-ox)/sc))}
-cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);myX=toWorldX(e.clientX)});
-cv.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.buttons||e.pressure)myX=toWorldX(e.clientX)});
-addEventListener('keydown',e=>keys[e.key]=true);addEventListener('keyup',e=>keys[e.key]=false);
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);rubLast=null;if(!ice)myX=toWorldX(e.clientX)});
+cv.addEventListener('pointermove',e=>{if(!(e.pointerType==='mouse'||e.buttons||e.pressure))return;if(ice)rub(e);else myX=toWorldX(e.clientX)});
+addEventListener('keydown',e=>{keys[e.key]=true;if(ice&&!e.repeat&&/Arrow|^[ad]$/.test(e.key)){ice=Math.max(0,ice-.04);lastRub=performance.now();heat=Math.min(1,heat+.15);if(!ice)thawed()}});addEventListener('keyup',e=>keys[e.key]=false);
 }
 </script>
 </body>

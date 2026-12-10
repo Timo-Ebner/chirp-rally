@@ -28,6 +28,20 @@ With special balls on, about half of all serves are a random special ball, and a
 | **Teleport ball** | Blinks, and about once a second jumps sideways to a new spot. It never jumps right in front of your paddle. |
 | **Rainbow comet** | Pulls a long rainbow tail behind it. |
 | **Shine ball** | Glows and lights up the court around it. |
+| **Frozen ball** | An icy ball with a spinning snowflake. When it lands on your court, your paddle freezes in a block of ice and can't move. Rub the screen fast, back and forth, to thaw it. The ball flies 20% slower to give you time. |
+
+### Thawing a frozen paddle
+
+Only fast rubbing counts; slow swiping does nothing. About three screen widths of quick rubbing melts the ice completely. You can watch it go:
+
+- the "Ice %" label above the paddle counts down
+- the block gets thinner and clearer, and its corners round off
+- frost spikes on top and icicles underneath shrink
+- cracks spread across the block
+- meltwater drips off, and the block glows warm while you rub, with steam rising
+- the frost creeping in from the screen edges fades
+
+Stop rubbing and the ice slowly grows back. On a keyboard, tapping the arrow keys also rubs.
 
 ## How it works
 
@@ -51,7 +65,7 @@ All messages are comma-separated text with a type letter and a random table id, 
 | `P,table,from,round,scorer,scores,fx` | `from` missed; `scorer` gets the point |
 | `L,table,id` | Player `id` left or stopped answering |
 
-`scores` lists each player's id and score, for example `a3b0c5`. `fx` is the host's special-ball setting: a version number plus the enabled types, for example `4mfs`; phones adopt the highest version they hear. `kind` is the ball type: `n` normal, `m` multiball, `f` fireball, `t` teleport, `r` rainbow, `s` shine. Upper case marks an extra ball from a multiball split.
+`scores` lists each player's id and score, for example `a3b0c5`. `fx` is the host's special-ball setting: a version number plus the enabled types, for example `4mfs`; phones adopt the highest version they hear. `kind` is the ball type: `n` normal, `m` multiball, `f` fireball, `t` teleport, `r` rainbow, `s` shine, `z` frozen. Upper case marks an extra ball from a multiball split.
 
 ## Requirements and limits
 
