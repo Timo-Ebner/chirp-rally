@@ -1,44 +1,51 @@
 # Chirp Rally
 
-A two-player paddle-ball game for two phones that talk only by sound. No internet connection, no Wi-Fi, no game server, no accounts. Lay the phones top to top and they form one table. When the ball crosses the net, it flies to the other phone as a near-silent chirp.
+A paddle-ball game for two or more phones that talk only by sound. No internet connection, no Wi-Fi, no game server, no accounts. The phones lie in a circle with their tops pointing to the middle, and each screen is one player's court. When you send the ball over your net, it flies to a **random** other player as a near-silent chirp, so nobody knows who's next. New players can join a running game at any time.
 
 **Play:** https://timo-ebner.github.io/chirp-rally/
 
 ## How to play
 
-1. Open the link on both phones (Safari or Chrome). After the first load, the game itself needs no internet.
-2. One player taps **Host a game**, the other taps **Join**. Allow microphone access on both.
-3. Hold the phones close together with the volume up. They pair in a few seconds.
-4. Lay the phones on a table, top edge to top edge, screens up. Each screen is your half of the table, and the net is the top edge.
-5. Drag your finger to move your paddle. If the ball gets past you, the other player scores. First to 7 wins.
+1. Open the link on every phone (Safari or Chrome). After the first load, the game itself needs no internet.
+2. One player taps **Start a table**.
+3. To add someone, any player at the table taps **＋ Add player**. The new player taps **Join** and holds their phone next to the inviting phone, volume up. This works mid-game too, and several phones can join from one invite.
+4. Lay the phones in a circle, top edges toward the middle, screens up. The net on each screen is the top edge.
+5. Drag your finger to move your paddle. Hit the ball over your net and it goes to a random other player, arriving at a random spot.
+6. If you miss, the player who sent you the ball gets a point. First to 7 wins the round, and a new round starts automatically.
+
+Each player gets a colour (Coral, Sun, Mint, Sky…). The scoreboard at the top shows everyone at the table.
 
 ## How it works
 
-- **Sound is the only connection.** Messages are sent with [ggwave](https://github.com/ggerganov/ggwave), a library that turns short text into tones and back. It uses ultrasound (about 15–19 kHz) first. If the phones can't hear each other that way during pairing, the host switches to audible tones, and the guest follows.
-- **Only events are sent.** Each phone simulates its own half of the table. When the ball goes over the net, the phone sends one short message: where the ball crossed, its direction and its speed, plus the score. The other phone drops the ball in at the mirrored spot.
-- **The flight hides the delay.** One message takes roughly a second to play. During that time the ball is "in the air" between the phones.
-- **Phones never talk over each other.** Only the phone that has the ball sends a message, and the other one answers with a short acknowledgement.
-- **Lost messages are repeated.** If a phone gets no acknowledgement, it sends the message again. Repeats the receiver has already handled are recognised and ignored.
+- **Sound is the only connection.** Messages are sent with [ggwave](https://github.com/ggerganov/ggwave), a library that turns short text into tones and back. It uses ultrasound (about 15–19 kHz) first. If the first two phones can't hear each other that way, the table switches to audible tones.
+- **Every phone hears everything.** Sound is a shared medium, so each phone keeps its own copy of the player list and scores by listening to all messages. Every ball message carries the full scoreboard. Scores only go up within a round, so phones merge them by taking the highest value.
+- **Only events are sent.** Each phone simulates its own court. When the ball goes over the net, the phone sends one short message: who gets the ball and how fast it's going. The receiver drops it in at a random spot and angle. The roughly one second of sound is the ball's flight time.
+- **Listen before talking.** Before chirping, a phone checks its microphone for someone else's chirp in the same frequency band. If it hears one, it waits until the air is quiet, plus a short random delay.
+- **Lost messages are repeated.** The receiver of a ball confirms it. If no confirmation arrives after four tries, the sender assumes that player is gone and passes the ball to someone else.
+- **Self-healing.** A phone that is told it has left, or finds itself alone, says hello again so the others re-add it. A player who leaves hands the ball on first. If the table goes quiet for 25 seconds, anyone can serve a new ball. If two phones pick the same colour, one of them switches.
 
 ## Message format
 
-All messages are comma-separated text that starts with a type letter and carries a random session id, so other games nearby are ignored.
+All messages are comma-separated text with a type letter and a random table id, so other tables nearby are ignored. Player ids are single letters.
 
 | Message | Meaning |
 |---|---|
-| `H,mode,sid` | Host invite (`mode` is `u` for ultrasound or `1` for audible) |
-| `J,sid` | Guest accepts |
-| `B,sid,who,seq,x,vx,vy,senderScore,receiverScore` | Ball crosses the net (position and speed ×1000, already mirrored) |
-| `P,sid,who,seq,senderScore,receiverScore` | Sender missed; the other player scored |
-| `A,sid,who,seq` | Acknowledgement |
-| `L,sid,who` | Player left |
+| `H,mode,table,inviter,round,scores` | Invite (`mode` is `u` for ultrasound or `1` for audible) |
+| `J,table,id,nonce` | Hello: "I'm at the table". New phones pick their own free id |
+| `B,table,from,seq,to,speed,round,scores` | Ball goes to player `to` |
+| `A,table,from,seq,to` | Ball received |
+| `P,table,from,round,scorer,scores` | `from` missed; `scorer` gets the point |
+| `L,table,id` | Player `id` left or stopped answering |
+
+`scores` lists each player's id and score, for example `a3b0c5`.
 
 ## Requirements and limits
 
 - Needs HTTPS to load (browsers only allow the microphone on secure pages) and a microphone. Any recent iPhone or Android browser should work.
-- The phones need to be close, roughly within half a metre. Quiet rooms work best.
-- Rallies are slower than a normal online game, because every crossing of the net takes about a second of sound.
-- Some phones filter out ultrasound at the speaker or microphone. Those pair and play with audible chirps instead.
+- All phones need to hear each other, roughly within a metre. Quiet rooms work best.
+- Up to 26 players. Colours repeat after 8.
+- Rallies are slower than a normal online game, because every pass takes about a second of sound.
+- Some phones filter out ultrasound at the speaker or microphone. If any phone at a table can't hear ultrasound, start the table with that phone.
 
 ## Run it yourself
 
