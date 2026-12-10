@@ -48,6 +48,10 @@ button:active{transform:scale(.97)}
 #pill b{color:var(--pc,var(--ink))}
 #stage{flex:1;width:100%;position:relative;touch-action:none}
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#bFx[hidden]{display:none}
+#msgB.fx{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:min(100%,360px)}
+#msgB.fx button{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;min-height:56px;padding:8px 20px;line-height:1.2}
+#msgB.fx small{font:500 13px system-ui;opacity:.8}
 #bServe{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);display:none}
 #msg{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center;background:rgba(6,32,33,.78);backdrop-filter:blur(3px)}
 #msg.on{display:flex}
@@ -80,7 +84,7 @@ button:active{transform:scale(.97)}
 </section>
 
 <section class="screen" id="game">
-  <div id="hud"><div id="chips"></div><button class="sm" id="bAdd">＋ Add player</button><button class="sm alt" id="bLeave" aria-label="Leave the table">Leave</button></div>
+  <div id="hud"><div id="chips"></div><button class="sm" id="bAdd">＋ Add player</button><button class="sm alt" id="bFx" hidden>Balls</button><button class="sm alt" id="bLeave" aria-label="Leave the table">Leave</button></div>
   <div id="pill" role="status"></div>
   <div id="stage">
     <canvas id="cv"></canvas>
@@ -178,25 +182,40 @@ function tx(text,{fast=true,m,when}={}){
 /* ---------- table state ----------
    Every phone hears every chirp, so all phones keep the roster and scores by listening.
    Messages (comma separated; sid = table id, ids are single letters):
-   H,mode,sid,inviter,round,roster         invite new phones      J,sid,id          hello: I'm at the table
-   B,sid,from,seq,to,speed,round,roster    ball to a random player A,sid,from,seq,to ack for a ball
-   P,sid,from,round,scorer,roster          I missed: point        L,sid,id          player gone
-   roster = id+score pairs, e.g. "a3b0c5". Scores only rise within a round, so merging takes the max. */
+   H,mode,sid,inviter,round,roster,fx              invite new phones
+   J,sid,id,nonce                                  hello: I'm at the table
+   B,sid,from,seq,to,speed,round,roster,fx,kind    a ball to a random player (several can be in flight)
+   A,sid,from,seq,to                               ack for a ball
+   P,sid,from,round,scorer,roster,fx               I missed: point
+   L,sid,id                                        player gone
+   roster = id+score pairs, e.g. "a3b0c5". Scores only rise within a round, so merging takes the max.
+   fx = host's special-ball setting: version + enabled kinds, e.g. "4mfs". Higher version wins.
+   kind = n normal, m multiball, f fireball, t teleport, r rainbow comet, s shine. Upper case = bonus ball
+   (an extra one: when it's missed nobody re-serves, so the table drifts back to one ball). */
 const COLORS=[['Coral','#ff7a59'],['Sun','#ffd166'],['Mint','#5ee0b0'],['Sky','#6cc4ff'],['Plum','#c58cff'],['Rose','#ff8fb8'],['Lime','#b8e65c'],['Sand','#e8c39e']];
+const KINDS=[['m','Multiball','Splits in two when it’s hit'],['f','Fireball','Flies much faster'],['t','Teleport ball','Blinks and jumps sideways'],['r','Rainbow comet','Trails a long rainbow tail'],['s','Shine ball','Glows and lights up the court']];
+const KNAME=Object.fromEntries(KINDS.map(([k,n])=>[k,n]));
 const idx=id=>id.charCodeAt(0)-97;
 const col=id=>COLORS[idx(id)%8][1];
 const nm=id=>id===myId?'You':COLORS[idx(id)%8][0]+(idx(id)>=8?' '+(1+Math.floor(idx(id)/8)):'');
-let myId=null,sid='',mode=null,round=1,roster=new Map(),gone=new Set(),mySeq=0,peerSeq={},pending=0,ballSeen=false,lastFrom=null,lastHeard=0,joining=false,known=false;
+let myId=null,sid='',mode=null,round=1,roster=new Map(),gone=new Set(),mySeq=0,peerSeq={},pend=new Map(),ballSeen=false,lastHeard=0,joining=false,known=false;
 let inviting=false,inviteMode=null,overTimer=0,nonce=Math.random().toString(36).slice(2,4);
+let isHost=false,fxv=0,fxOn=new Set();
 
 const encRoster=()=>[...roster].map(([k,v])=>k+Math.min(9,v)).join('');
+const encFx=()=>fxv+[...fxOn].join('');
+function mergeFx(str){
+  const m=/^(\d+)([mftrs]*)$/.exec(String(str||''));if(!m||+m[1]<=fxv)return;
+  fxv=+m[1];fxOn=new Set(m[2]);
+  if(!isHost)pill(fxOn.size?`Special balls on: ${[...fxOn].map(k=>KNAME[k]).join(', ')}`:'Special balls off');
+}
 function seen(id){if(id===myId)return;gone.delete(id);if(!roster.has(id)){roster.set(id,0);hud()}}
 function mergeRoster(str,r){
   const pairs=(String(str).match(/[a-z]\d/g)||[]).map(p=>[p[0],+p[1]]);
   if(pairs.some(([k])=>k===myId))known=true;
   if(r>round){                        // someone started the next round
     round=r;roster=new Map();for(const[k,v]of pairs)if(!gone.has(k))roster.set(k,v);
-    if(phase==='over'){phase='idle';msg(null)}
+    if(phase==='over'){phase='play';msg(null)}
   }else for(const[k,v]of pairs){
     if(gone.has(k)||k===myId&&r<round)continue;
     const cur=roster.get(k);
@@ -226,7 +245,7 @@ function onHeard(text){
     if(performance.now()-answeredT>15000){answeredT=performance.now();helloT=0;hello()}   // answer, so they learn about us too
     if(inviting&&isNew){
       inviting=false;if(!mode)mode=inviteMode;hud();
-      if(!ballSeen&&!ball){ballSeen=true;serve(2.5)}   // first two players: the inviter serves
+      if(!ballSeen&&!balls.length){ballSeen=true;serve(2.5)}   // first two players: the inviter serves
     }
     return;
   }
@@ -237,43 +256,44 @@ function onHeard(text){
   }
   const from=f[2];if(!from||from===myId)return;
   seen(from);
-  if(t==='A'){if(f[4]===myId&&+f[3]===pending)pending=0;return}
+  if(t==='A'){if(f[4]===myId)pend.delete(+f[3]);return}
   if(t==='P'){
-    ballSeen=true;pending=0;mergeRoster(f[5],+f[3]);
+    ballSeen=true;mergeRoster(f[5],+f[3]);mergeFx(f[6]);
     const sc=f[4];
     pill(roster.has(sc)?`${tag(from)} missed. Point for ${tag(sc)}`:`${tag(from)} missed`);
     checkWin();return;
   }
   if(t!=='B')return;
-  ballSeen=true;mergeRoster(f[7],+f[6]);
-  if(f[4]!==myId){pending=0;return}     // ball went elsewhere; it's moving again, so our last send arrived
+  ballSeen=true;mergeRoster(f[7],+f[6]);mergeFx(f[8]);
+  if(f[4]!==myId)return;
   const seq=+f[3];
   tx(['A',sid,myId,seq,from].join(','));
   if(seq<=(peerSeq[from]||0))return;      // a repeat we already handled
-  peerSeq[from]=seq;pending=0;
-  lastFrom=from;
+  peerSeq[from]=seq;
+  if(phase==='over')return;
+  const kc=f[9]||'n',k=/^[mftrs]$/i.test(kc)?kc.toLowerCase():'n',bonus=kc!==kc.toLowerCase();
   const sp=Math.min(VMAX,Math.max(V0,+f[5]/1000||V0)),a=(Math.random()-.5)*1.1;
-  ball={x:R+Math.random()*(W-2*R),y:-R,vx:sp*Math.sin(a),vy:sp*Math.cos(a)};
-  arrive=performance.now();phase='play';trail=[];
-  pill(`From ${tag(from)}!`);
+  balls.push(mkBall(R+Math.random()*(W-2*R),-R,sp*Math.sin(a),sp*Math.cos(a),k,from,bonus));
+  pill(k==='n'?`From ${tag(from)}!`:`${KNAME[k]} from ${tag(from)}!`);
 }
 
-/* ball to a random other player; repeat until acked; if they never answer, they're gone: pick another */
-async function sendBall(to,sp){
+/* a ball to a random other player; repeat until acked; if they never answer, they're gone: pick another */
+async function sendBall(to,sp,k,bonus){
   for(;;){
-    const seq=++mySeq;pending=seq;
-    const text=()=>['B',sid,myId,seq,to,Math.round(sp*1000),round,encRoster()].join(',');
-    for(let n=0;n<4&&pending===seq&&inGame;n++){
+    const seq=++mySeq;pend.set(seq,to);
+    const text=()=>['B',sid,myId,seq,to,Math.round(sp*1000),round,encRoster(),encFx(),bonus?k.toUpperCase():k].join(',');
+    for(let n=0;n<4&&pend.has(seq)&&inGame;n++){
       if(n)pill(`No answer from ${tag(to)}. Sending again…`);
-      await tx(text,{when:()=>pending===seq&&inGame});
+      await tx(text,{when:()=>pend.has(seq)&&inGame});
       const until=performance.now()+txDur*1000+1800;
-      while(pending===seq&&inGame&&performance.now()<until)await sleep(50);
+      while(pend.has(seq)&&inGame&&performance.now()<until)await sleep(50);
     }
-    if(pending!==seq||!inGame)return;
-    pending=0;roster.delete(to);gone.add(to);tx(['L',sid,to].join(','));hud();
+    if(!pend.has(seq)||!inGame)return;
+    pend.delete(seq);roster.delete(to);gone.add(to);tx(['L',sid,to].join(','));hud();
     const ts=others();
-    if(!ts.length){pill('Nobody else is answering. The ball is back with you');serve(2);return}
-    const old=to;to=pick(ts);pill(`${tag(old)} isn’t answering. Passing to ${tag(to)}`);
+    if(!ts.length){pill('Nobody else is answering. The ball is back with you');if(!bonus)serve(2);return}
+    const old=to;to=pick(ts);             // re-route; usually they really are gone, so the ball keeps its status
+    pill(`${tag(old)} isn’t answering. Passing to ${tag(to)}`);
   }
 }
 
@@ -287,15 +307,15 @@ async function invite(){
   while(inviting&&inGame){
     inviteMode=mode||(tries<2?'u':'1');tries++;
     pill(inviteMode==='u'?'Inviting silently… hold the new phone next to this one':'Inviting out loud… hold the new phone next to this one');
-    const d=await tx(['H',inviteMode,sid,myId,round,encRoster()].join(','),{fast:false,m:inviteMode});
+    const d=await tx(()=>['H',inviteMode,sid,myId,round,encRoster(),encFx()].join(','),{fast:false,m:inviteMode});
     const until=performance.now()+(d||2)*1000+3500;
     while(inviting&&inGame&&performance.now()<until)await sleep(100);
   }
 }
 let replying=false;
 async function gotInvite(f){
-  // H,mode,sid,inviter,round,roster. A new phone picks its own free id, so several can join at once.
-  const[,m,s,inv,r,ros]=f;
+  // H,mode,sid,inviter,round,roster,fx. A new phone picks its own free id, so several can join at once.
+  const[,m,s,inv,r,ros,fx]=f;
   if(!/^[a-z0-9]{3}$/.test(s||'')||!/^[a-z]$/.test(inv||'')||replying)return;
   if(myId){if(s===sid&&!known)hello();return}         // our hello got lost: repeat it
   replying=true;
@@ -303,7 +323,7 @@ async function gotInvite(f){
   const free=[...'abcdefghijklmnopqrstuvwxyz'].filter(c=>!taken.has(c));
   if(!free.length){replying=false;return setStatus('That table is full')}
   sid=s;myId=pick(free.slice(0,8));mode=m==='u'?'u':'1';round=+r||1;known=false;
-  roster=new Map([[myId,0]]);mergeRoster(ros,round);seen(inv);
+  roster=new Map([[myId,0]]);mergeRoster(ros,round);seen(inv);mergeFx(fx);
   setStatus('Saying hello…');
   await sleep(300+Math.random()*2200);                // spread out replies if several phones join at once
   await tx(()=>['J',sid,myId,nonce].join(','),{fast:false});
@@ -325,7 +345,7 @@ const setStatus=t=>$('#status').textContent=t;
 async function createTable(){
   show('link');$('#link h2').textContent='Starting';setStatus('Getting the microphone…');$('#hint').textContent='';drawWave();
   try{await audioInit()}catch(e){return micFail(e)}
-  reset();sid=Math.random().toString(36).slice(2,5).padEnd(3,'0');myId='a';roster.set('a',0);
+  reset();isHost=true;sid=Math.random().toString(36).slice(2,5).padEnd(3,'0');myId='a';roster.set('a',0);
   startGame();
   msg('Your table is ready','Tap Add player, then have the new player tap Join and hold their phone next to yours.',[['＋ Add player',invite],['Later',()=>msg(null),1]]);
 }
@@ -336,11 +356,11 @@ async function joinTable(){
   reset();joining=true;setStatus('Listening for an invite…');
 }
 function micFail(e){setStatus('Microphone needed');$('#hint').textContent='Allow microphone access for this page, then try again. ('+e.message+')'}
-function reset(){known=false;myId=null;sid='';mode=null;round=1;roster=new Map();gone=new Set();mySeq=0;peerSeq={};pending=0;ballSeen=false;lastFrom=null;inviting=false;joining=false}
+function reset(){known=false;myId=null;sid='';mode=null;round=1;roster=new Map();gone=new Set();mySeq=0;peerSeq={};pend=new Map();ballSeen=false;inviting=false;joining=false;isHost=false;fxv=0;fxOn=new Set()}
 function leave(){
   const bye=inGame&&sid&&myId?['L',sid,myId].join(','):null,ts=others();
-  if(bye&&ball&&ts.length)tx(['B',sid,myId,++mySeq,pick(ts),Math.round(V0*1000),round,encRoster()].join(','));   // hand the ball on
-  inGame=false;inviting=false;ball=null;phase='idle';msg(null);show('menu');
+  if(bye&&ts.length)for(const b of balls)tx(['B',sid,myId,++mySeq,pick(ts),Math.round(V0*1000),round,encRoster(),encFx(),b.bonus?b.k.toUpperCase():b.k].join(','));   // hand our balls on
+  inGame=false;inviting=false;balls=[];phase='play';msg(null);show('menu');
   const id=++leaveId;
   (bye?tx(bye):Promise.resolve()).finally(()=>{if(id===leaveId&&!inGame&&!joining){reset();stopAudio()}});
 }
@@ -351,6 +371,7 @@ $('#bCancel').onclick=()=>{joining=false;stopAudio();show('menu')};
 $('#bAdd').onclick=invite;
 $('#bLeave').onclick=leave;
 $('#bServe').onclick=()=>{ballSeen=true;serve(1)};
+$('#bFx').onclick=fxPanel;
 
 /* lobby visual: mic waveform as a ring, pulsing while we transmit */
 const wv=$('#wave'),wx=wv.getContext('2d');let td=new Uint8Array(512);
@@ -370,72 +391,105 @@ function drawWave(){
 }
 
 /* ---------- game: each phone is its own court; the net is the top edge ---------- */
-const W=1,H=1.45,PW=.3,PH=.034,PY=.1,R=.026,WIN=7,V0=.6,VMAX=1.25;
-let inGame=false,phase='idle',ball=null,serveT=0,myX=.5,trail=[],keys={},prevT=0,arrive=0,away=0,awayFrom=null;
+const W=1,H=1.45,PW=.3,PH=.034,PY=.1,R=.026,WIN=7,V0=.6,VMAX=1.25,FIRE=1.55;
+let inGame=false,phase='play',balls=[],myX=.5,keys={},prevT=0,away=0,aways=[];
+function mkBall(x,y,vx,vy,k,from,bonus){return{x,y,vx,vy,k,from,bonus,serveT:0,arrive:performance.now(),tr:[],tpT:performance.now(),tp:null}}
 function startGame(){
-  inGame=true;ball=null;trail=[];myX=.5;phase='idle';lastHeard=performance.now();
+  inGame=true;balls=[];aways=[];myX=.5;phase='play';lastHeard=performance.now();
+  $('#bFx').hidden=!isHost;
   show('game');msg(null);fit();hud();prevT=performance.now();requestAnimationFrame(loop);
 }
-function serve(delay){lastFrom=null;ball={x:.5,y:H*.6,vx:0,vy:0};phase='serve';serveT=delay;trail=[]}
+const roll=chance=>fxOn.size&&Math.random()<chance?pick([...fxOn]):'n';
+function serve(delay,bonus=false){
+  const b=mkBall(.5,H*.6,0,0,roll(.5),null,bonus);b.serveT=delay;balls.push(b);
+  if(b.k!=='n')pill(`${KNAME[b.k]}! Your serve`);
+}
 function hud(){
   const lead=Math.max(0,...roster.values());
   $('#chips').innerHTML=[...roster].sort((a,b)=>a[0]<b[0]?-1:1).map(([k,v])=>
     `<span class="chip${k===myId?' me':''}${v&&v===lead?' lead':''}" style="--c:${col(k)}"><i></i>${nm(k)} ${v}</span>`).join('');
   $('#bAdd').textContent=inviting?'Stop inviting':'＋ Add player';
 }
-function step(dt){
-  if(phase==='serve'){serveT-=dt;if(serveT<=0){const a=(Math.random()-.5)*.8;ball.vx=V0*Math.sin(a);ball.vy=-V0*Math.cos(a);phase='play'}return}
+/* host only: choose which special balls can appear; the choice travels with every ball message */
+function fxPanel(){
+  msg('Special balls','Pick which ones can show up. Every phone at the table follows your choice.',[
+    ...KINDS.map(([k,n,d])=>[`<span>${n}<br><small>${d}</small></span><small>${fxOn.has(k)?'On':'Off'}</small>`,
+      ()=>{fxOn.has(k)?fxOn.delete(k):fxOn.add(k);fxv++;fxPanel()},!fxOn.has(k)]),
+    [fxOn.size?'Turn all off':'Turn all on',()=>{fxOn=fxOn.size?new Set():new Set(KINDS.map(x=>x[0]));fxv++;fxPanel()},1],
+    ['Done',()=>{msg(null);pill(fxOn.size?'Special balls on. The others get it with the next pass':'Special balls off')}]
+  ],true);
+}
+function step(dt,now){
   if(phase!=='play')return;
-  const b=ball;b.x+=b.vx*dt;b.y+=b.vy*dt;
-  if(b.x<R){b.x=R;b.vx=Math.abs(b.vx)}if(b.x>W-R){b.x=W-R;b.vx=-Math.abs(b.vx)}
-  const py=H-PY;
-  if(b.vy>0&&b.y+R>=py-PH/2&&b.y-R<=py+PH/2&&Math.abs(b.x-myX)<=PW/2+R){
-    b.y=py-PH/2-R;
-    const off=Math.max(-1,Math.min(1,(b.x-myX)/(PW/2))),sp=Math.min(VMAX,Math.hypot(b.vx,b.vy)*1.05),a=off*.95;
-    b.vx=sp*Math.sin(a);b.vy=-sp*Math.cos(a);
-    if('vibrate'in navigator)try{navigator.vibrate(12)}catch(e){}
-  }
-  if(b.y<-R&&b.vy<0){                       // over the net
-    const ts=others();
-    if(!ts.length){b.vy=Math.abs(b.vy);b.y=-R;pill('Nobody else at the table yet. Tap Add player');return}
-    const to=pick(ts);                         // the random factor: anyone could be next
-    phase='idle';away=performance.now();awayFrom={x:b.x,vx:b.vx};trail=[];ball=null;
-    pill(`Flying to ${tag(to)}…`);
-    sendBall(to,Math.hypot(b.vx,b.vy));
-  }else if(b.y>H+R*2){                       // missed: whoever sent it scores
-    ball=null;trail=[];
-    const sc=lastFrom&&roster.has(lastFrom)?lastFrom:null;
-    if(sc)roster.set(sc,roster.get(sc)+1);hud();
-    tx(['P',sid,myId,round,sc||'-',encRoster()].join(','));
-    if(!checkWin()){pill(sc?`Missed! Point for ${tag(sc)}. Your serve`:'Missed! Your serve');serve(2.5)}
+  for(const b of[...balls]){
+    if(b.serveT>0){b.serveT-=dt;if(b.serveT<=0){const a=(Math.random()-.5)*.8;b.vx=V0*Math.sin(a);b.vy=-V0*Math.cos(a)}continue}
+    const m=b.k==='f'?FIRE:1;
+    b.x+=b.vx*dt*m;b.y+=b.vy*dt*m;
+    if(b.x<R){b.x=R;b.vx=Math.abs(b.vx)}if(b.x>W-R){b.x=W-R;b.vx=-Math.abs(b.vx)}
+    // teleport: every ~0.9 s it jumps sideways, but never right in front of the paddle
+    if(b.k==='t'&&now-b.tpT>900&&b.y>.2&&b.y<H-.4){
+      b.tp={x:b.x,y:b.y,t:now};b.tpT=now;
+      b.x=Math.min(W-R,Math.max(R,b.x+(Math.random()<.5?-1:1)*(.18+Math.random()*.22)));b.tr=[];
+    }
+    const py=H-PY;
+    if(b.vy>0&&b.y+R>=py-PH/2&&b.y-R<=py+PH/2&&Math.abs(b.x-myX)<=PW/2+R){
+      b.y=py-PH/2-R;
+      const off=Math.max(-1,Math.min(1,(b.x-myX)/(PW/2))),sp=Math.min(VMAX,Math.hypot(b.vx,b.vy)*1.05),a=off*.95;
+      b.vx=sp*Math.sin(a);b.vy=-sp*Math.cos(a);
+      if('vibrate'in navigator)try{navigator.vibrate(b.k==='m'?[12,40,12]:12)}catch(e){}
+      if(b.k==='m'){                           // multiball: a second ball splits off
+        b.k='n';const a2=Math.abs(a)<.15?a+.55:-a,c=mkBall(b.x,b.y,sp*Math.sin(a2),-sp*Math.cos(a2),'n',b.from,true);
+        c.arrive=0;balls.push(c);pill('Multiball! Now there are two');
+      }
+    }
+    if(b.y<-R&&b.vy<0){                       // over the net
+      const ts=others();
+      if(!ts.length){b.vy=Math.abs(b.vy);b.y=-R;pill('Nobody else at the table yet. Tap Add player');continue}
+      const to=pick(ts);                         // the random factor: anyone could be next
+      let k=b.k;if(k!=='n'&&!fxOn.has(k))k='n';if(k==='n')k=roll(.15);   // sometimes turns special in flight
+      balls.splice(balls.indexOf(b),1);aways.push({x:b.x,vx:b.vx,t:now,k:b.k});away=now;
+      pill(k==='n'?`Flying to ${tag(to)}…`:`${KNAME[k]} flying to ${tag(to)}…`);
+      sendBall(to,Math.hypot(b.vx,b.vy),k,b.bonus);
+    }else if(b.y>H+R*2){                       // missed: whoever sent it scores
+      balls.splice(balls.indexOf(b),1);
+      const sc=b.from&&roster.has(b.from)?b.from:null;
+      if(sc)roster.set(sc,roster.get(sc)+1);hud();
+      tx(()=>['P',sid,myId,round,sc||'-',encRoster(),encFx()].join(','));
+      if(checkWin())return;
+      if(b.bonus)pill(sc?`Missed the extra ball. Point for ${tag(sc)}`:'Missed the extra ball');
+      else{pill(sc?`Missed! Point for ${tag(sc)}. Your serve`:'Missed! Your serve');serve(2.5)}
+    }
   }
 }
 function checkWin(){
   const w=[...roster].find(([,v])=>v>=WIN);if(!w)return false;
-  phase='over';ball=null;
+  phase='over';balls=[];
   msg(w[0]===myId?'You win the round!':`${nm(w[0])} wins the round!`,'Next round starts in a moment…');
   // the winner serves the next round; if they don't (gone, or never heard it), anyone still waiting does
   const r=round;clearTimeout(overTimer);
   overTimer=setTimeout(()=>{if(round===r&&phase==='over')nextRound()},w[0]===myId?5000:14000+Math.random()*6000);
   return true;
 }
-function nextRound(){if(!inGame)return;round++;for(const k of roster.keys())roster.set(k,0);hud();msg(null);serve(1.5)}
-function msg(t,p,btns){
+function nextRound(){if(!inGame)return;round++;for(const k of roster.keys())roster.set(k,0);hud();msg(null);phase='play';serve(1.5)}
+function msg(t,p,btns,panel){
   $('#msg').classList.toggle('on',!!t);$('#msgT').textContent=t||'';$('#msgP').textContent=p||'';
-  const b=$('#msgB');b.innerHTML='';
-  (btns||[]).forEach(([l,f,alt])=>{const e=document.createElement('button');e.textContent=l;if(alt)e.className='alt';e.onclick=f;b.appendChild(e)});
+  const b=$('#msgB');b.innerHTML='';b.className=panel?'row fx':'row';
+  (btns||[]).forEach(([l,f,alt])=>{const e=document.createElement('button');e.innerHTML=l;if(alt)e.className='alt';e.onclick=f;b.appendChild(e)});
 }
 function loop(now){
   if(!inGame)return;
   const dt=Math.min(.05,(now-prevT)/1000);prevT=now;
   const kd=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0);
   if(kd)myX=Math.min(1,Math.max(0,myX+kd*1.4*dt));
-  for(let i=0;i<4;i++)step(dt/4);
-  if(ball&&phase==='play'){trail.push([ball.x,ball.y]);if(trail.length>9)trail.shift()}
+  for(let i=0;i<4;i++)step(dt/4,now);
+  for(const b of balls)if(b.serveT<=0){b.tr.push([b.x,b.y]);const L=b.k==='r'?26:b.k==='f'?14:9;while(b.tr.length>L)b.tr.shift()}
   // alone, but others were here before? keep calling out so a split table finds itself again
   if(!others().length&&gone.size&&now-helloT>10000)hello();
-  // safety net: if the table has gone quiet for a while, the ball was probably lost
-  $('#bServe').style.display=phase==='idle'&&!pending&&ballSeen&&others().length&&now-lastHeard>25000&&now-away>25000?'block':'none';
+  // safety net: if the table has gone quiet for a while, the ball was probably lost.
+  // The first player in the list serves automatically; everyone else gets a button a bit later.
+  const quiet=phase==='play'&&!balls.length&&!pend.size&&ballSeen&&others().length&&now-lastHeard>20000&&now-away>20000;
+  if(quiet&&[...roster.keys()].sort()[0]===myId){lastHeard=now;serve(1);pill('The ball got lost. Serving a new one')}
+  $('#bServe').style.display=phase==='play'&&!balls.length&&!pend.size&&ballSeen&&others().length&&now-lastHeard>25000&&now-away>25000?'block':'none';
   draw(now);
   requestAnimationFrame(loop);
 }
@@ -451,6 +505,31 @@ function fit(){
 const roStage=new ResizeObserver(fit);roStage.observe($('#stage'));
 function rr(x,y,w,h,r){cx.beginPath();cx.roundRect?cx.roundRect(x,y,w,h,r):cx.rect(x,y,w,h)}
 function dot(x,y,r,c){cx.fillStyle=c;cx.beginPath();cx.arc(x,y,r,0,7);cx.fill()}
+function glow(x,y,r,rgb,a){const g=cx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(${rgb},${a})`);g.addColorStop(1,`rgba(${rgb},0)`);dot(x,y,r,g)}
+const KCOL={n:'#fff4e0',m:'#fff4e0',t:'#c58cff',r:'#ffffff',s:'#fff1a8',f:'#ffb347'};
+function drawBall(b,now){
+  let s=1;const k=(now-b.arrive)/300;if(k<1&&k>=0)s=1.8-.8*k;              // drops in from above
+  let alpha=b.serveT>0?.55+.45*Math.sin(now/120):1;
+  const tr=b.tr,n=tr.length;
+  if(b.k==='r')tr.forEach(([x,y],i)=>{const q=(i+1)/n;dot(x,y,R*(.25+.85*q),`hsla(${(now/4+i*15)%360},95%,65%,${q*.8})`)});
+  else if(b.k==='f')tr.forEach(([x,y],i)=>{const q=(i+1)/n;dot(x+Math.sin(now/40+i*2.3)*.008,y,R*(.3+.95*q),`hsla(${8+q*42},100%,${45+q*15}%,${q*.65})`)});
+  else tr.forEach(([x,y],i)=>{const q=(i+1)/n;dot(x,y,R*(.4+.6*q),b.k==='t'?`rgba(197,140,255,${q*.3})`:`rgba(255,244,224,${q*.25})`)});
+  if(b.k==='s'){const p=1+.25*Math.sin(now/180);glow(b.x,b.y,R*8*p,'255,236,150',.5);glow(b.x,b.y,R*2.6,'255,250,220',.9)}
+  if(b.k==='f')glow(b.x,b.y,R*3.2,'255,120,40',.45);
+  if(b.k==='t'){
+    if(Math.floor(now/110)%3===0)alpha*=.2;                                 // blink
+    if(b.tp&&now-b.tp.t<350){const q=(now-b.tp.t)/350;cx.lineWidth=.008;cx.strokeStyle=`rgba(197,140,255,${1-q})`;
+      cx.beginPath();cx.arc(b.tp.x,b.tp.y,R*(1+q*2.5),0,7);cx.stroke();cx.beginPath();cx.arc(b.x,b.y,R*(3.5-q*2.5),0,7);cx.stroke()}
+  }
+  cx.globalAlpha=alpha;
+  dot(b.x+.006*s,b.y+.012*s,R,'rgba(0,0,0,.25)');
+  if(b.k==='f'){const g=cx.createRadialGradient(b.x-R*.3,b.y-R*.3,0,b.x,b.y,R*1.15*s);g.addColorStop(0,'#fffbe6');g.addColorStop(.45,'#ffb347');g.addColorStop(1,'#ff4d1a');dot(b.x,b.y,R*1.15*s,g)}
+  else dot(b.x,b.y,R*s,KCOL[b.k]||KCOL.n);
+  if(b.k==='m'){dot(b.x-R*.38*s,b.y,R*.3*s,'#5ee0b0');dot(b.x+R*.38*s,b.y,R*.3*s,'#5ee0b0')}
+  if(b.k==='r')dot(b.x-R*.3,b.y-R*.3,R*.35,'rgba(255,255,255,.9)');
+  if(b.bonus){cx.strokeStyle='rgba(255,244,224,.55)';cx.lineWidth=.005;cx.beginPath();cx.arc(b.x,b.y,R*s*1.4,0,7);cx.stroke()}
+  cx.globalAlpha=1;
+}
 function draw(now){
   cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);
   cx.setTransform(sc,0,0,sc,ox,oy);
@@ -465,13 +544,9 @@ function draw(now){
   cx.fillStyle='rgba(0,0,0,.25)';rr(myX-PW/2+.006,py-PH/2+.01,PW,PH,PH/2);cx.fill();
   cx.fillStyle=mc;rr(myX-PW/2,py-PH/2,PW,PH,PH/2);cx.fill();
   cx.fillStyle='rgba(255,255,255,.35)';rr(myX-PW/2+.02,py-PH/2+.005,PW-.04,PH*.28,PH*.14);cx.fill();
-  if(awayFrom){const k=Math.min(1,(now-away)/450);if(k<1){cx.globalAlpha=1-k;dot(awayFrom.x+awayFrom.vx*k*.1,-R-k*.04,R*(1-k*.6),'#fff4e0');cx.globalAlpha=1}}
-  if(!ball)return;
-  trail.forEach(([x,y],i)=>dot(x,y,R*(.4+.6*(i+1)/trail.length),`rgba(255,244,224,${(i+1)/trail.length*.25})`));
-  let s=1;const k=(now-arrive)/300;if(k<1&&k>=0)s=1.8-.8*k;              // drops in from above
-  if(phase==='serve')cx.globalAlpha=.55+.45*Math.sin(now/120);
-  dot(ball.x+.006*s,ball.y+.012*s,R,'rgba(0,0,0,.25)');
-  dot(ball.x,ball.y,R*s,'#fff4e0');cx.globalAlpha=1;
+  aways=aways.filter(a=>now-a.t<450);
+  for(const a of aways){const k=(now-a.t)/450;cx.globalAlpha=1-k;dot(a.x+a.vx*k*.1,-R-k*.04,R*(1-k*.6),KCOL[a.k]||KCOL.n);cx.globalAlpha=1}
+  for(const b of balls)drawBall(b,now);
 }
 
 /* input: finger x = paddle x */

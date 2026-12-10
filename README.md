@@ -15,6 +15,20 @@ A paddle-ball game for two or more phones that talk only by sound. No internet c
 
 Each player gets a colour (Coral, Sun, Mint, Sky…). The scoreboard at the top shows everyone at the table.
 
+## Special balls
+
+The player who started the table has a **Balls** button. It opens a panel where they turn special balls on or off, each type separately. Every phone at the table follows the host's choice, including players who join later.
+
+With special balls on, about half of all serves are a random special ball, and a normal ball sometimes turns special as it crosses a net.
+
+| Ball | What it does |
+|---|---|
+| **Multiball** | Splits in two when it's hit, so two balls are in play. The extra ball has a thin ring; when it's missed, nobody re-serves, so the table goes back to one ball. |
+| **Fireball** | Flies about 55% faster, with a flickering flame trail. |
+| **Teleport ball** | Blinks, and about once a second jumps sideways to a new spot. It never jumps right in front of your paddle. |
+| **Rainbow comet** | Pulls a long rainbow tail behind it. |
+| **Shine ball** | Glows and lights up the court around it. |
+
 ## How it works
 
 - **Sound is the only connection.** Messages are sent with [ggwave](https://github.com/ggerganov/ggwave), a library that turns short text into tones and back. It uses ultrasound (about 15–19 kHz) first. If the first two phones can't hear each other that way, the table switches to audible tones.
@@ -22,7 +36,7 @@ Each player gets a colour (Coral, Sun, Mint, Sky…). The scoreboard at the top 
 - **Only events are sent.** Each phone simulates its own court. When the ball goes over the net, the phone sends one short message: who gets the ball and how fast it's going. The receiver drops it in at a random spot and angle. The roughly one second of sound is the ball's flight time.
 - **Listen before talking.** Before chirping, a phone checks its microphone for someone else's chirp in the same frequency band. If it hears one, it waits until the air is quiet, plus a short random delay.
 - **Lost messages are repeated.** The receiver of a ball confirms it. If no confirmation arrives after four tries, the sender assumes that player is gone and passes the ball to someone else.
-- **Self-healing.** A phone that is told it has left, or finds itself alone, says hello again so the others re-add it. A player who leaves hands the ball on first. If the table goes quiet for 25 seconds, anyone can serve a new ball. If two phones pick the same colour, one of them switches.
+- **Self-healing.** A phone that is told it has left, or finds itself alone, says hello again so the others re-add it. A player who leaves hands their balls on first. If the table goes quiet for 20 seconds with no ball anywhere, the first player in the list serves a new one automatically, and everyone else gets a button to do it too. If two phones pick the same colour, one of them switches.
 
 ## Message format
 
@@ -30,14 +44,14 @@ All messages are comma-separated text with a type letter and a random table id, 
 
 | Message | Meaning |
 |---|---|
-| `H,mode,table,inviter,round,scores` | Invite (`mode` is `u` for ultrasound or `1` for audible) |
+| `H,mode,table,inviter,round,scores,fx` | Invite (`mode` is `u` for ultrasound or `1` for audible) |
 | `J,table,id,nonce` | Hello: "I'm at the table". New phones pick their own free id |
-| `B,table,from,seq,to,speed,round,scores` | Ball goes to player `to` |
+| `B,table,from,seq,to,speed,round,scores,fx,kind` | Ball goes to player `to` |
 | `A,table,from,seq,to` | Ball received |
-| `P,table,from,round,scorer,scores` | `from` missed; `scorer` gets the point |
+| `P,table,from,round,scorer,scores,fx` | `from` missed; `scorer` gets the point |
 | `L,table,id` | Player `id` left or stopped answering |
 
-`scores` lists each player's id and score, for example `a3b0c5`.
+`scores` lists each player's id and score, for example `a3b0c5`. `fx` is the host's special-ball setting: a version number plus the enabled types, for example `4mfs`; phones adopt the highest version they hear. `kind` is the ball type: `n` normal, `m` multiball, `f` fireball, `t` teleport, `r` rainbow, `s` shine. Upper case marks an extra ball from a multiball split.
 
 ## Requirements and limits
 
