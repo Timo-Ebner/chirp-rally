@@ -44,11 +44,17 @@ button:active{transform:scale(.97)}
 .chip i{width:10px;height:10px;border-radius:50%;background:var(--c)}
 .chip.me{box-shadow:inset 0 0 0 2px var(--c)}
 .chip.lead{background:rgba(255,255,255,.16)}
+.chip.off{opacity:.55}
+.chip .hp{color:#ff8fb8;letter-spacing:1px}
 #pill{width:100%;min-height:34px;padding:4px 14px 6px;font:500 15px/1.3 system-ui;text-align:center;color:var(--ink)}
 #pill b{color:var(--pc,var(--ink))}
 #stage{flex:1;width:100%;position:relative;touch-action:none}
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-#bFx[hidden]{display:none}
+#bFx[hidden],#bPause[hidden]{display:none}
+#msgQ,#shareQ{display:flex;flex-direction:column;align-items:center;gap:6px}
+#msgQ svg,#shareQ svg{width:min(56vw,220px);height:auto;border-radius:12px;display:block}
+#msgQ small,#shareQ small{font-size:13px;color:var(--dim);word-break:break-all;max-width:34ch}
+#msgQ:empty{display:none}
 #msgB.fx{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:min(100%,360px)}
 #msgB.fx button{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;min-height:56px;padding:8px 20px;line-height:1.2}
 #msgB.fx small{font:500 13px system-ui;opacity:.8}
@@ -73,6 +79,18 @@ button:active{transform:scale(.97)}
     <button id="bHost">Start a table</button>
     <button id="bJoin" class="alt">Join</button>
   </div>
+  <button class="alt sm" id="bGet">Get the game for friends</button>
+</section>
+
+<section class="screen" id="share">
+  <h2>Get the game</h2>
+  <p>Friends scan this code with their phone camera to open Chirp Rally. Then they tap Join.</p>
+  <div id="shareQ"></div>
+  <div class="row">
+    <button class="sm" id="bShare">Share link</button>
+    <button class="sm alt" id="bRepo">View on GitHub</button>
+  </div>
+  <button class="alt sm" id="bBack">Back</button>
 </section>
 
 <section class="screen" id="link">
@@ -84,20 +102,23 @@ button:active{transform:scale(.97)}
 </section>
 
 <section class="screen" id="game">
-  <div id="hud"><div id="chips"></div><button class="sm" id="bAdd">＋ Add player</button><button class="sm alt" id="bFx" hidden>Balls</button><button class="sm alt" id="bLeave" aria-label="Leave the table">Leave</button></div>
+  <div id="hud"><div id="chips"></div><button class="sm" id="bAdd">＋ Add player</button><button class="sm alt" id="bFx" hidden>Balls</button><button class="sm alt" id="bPause" hidden>Pause</button><button class="sm alt" id="bLeave" aria-label="Leave the table">Leave</button></div>
   <div id="pill" role="status"></div>
   <div id="stage">
     <canvas id="cv"></canvas>
     <button class="alt" id="bServe">Ball lost? Serve a new one</button>
-    <div id="msg"><h2 id="msgT"></h2><p id="msgP"></p><div class="row" id="msgB"></div></div>
+    <div id="msg"><h2 id="msgT"></h2><p id="msgP"></p><div id="msgQ"></div><div class="row" id="msgB"></div></div>
   </div>
 </section>
 
 <script src="https://cdn.jsdelivr.net/npm/ggwave@0.4.0/ggwave.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
 const show=id=>document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));
+const PLAY_URL='https://timo-ebner.github.io/chirp-rally/',REPO_URL='https://github.com/Timo-Ebner/chirp-rally';
+const gameUrl=()=>PLAY_URL;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const toType=(src,T)=>new T(src.buffer.slice(src.byteOffset,src.byteOffset+src.byteLength));
 const pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -137,6 +158,7 @@ async function audioInit(){
   src.connect(proc);proc.connect(mute);mute.connect(actx.destination);
 }
 function stopAudio(){
+  sadStop();
   if(curSrc){try{curSrc.stop()}catch(e){}}
   if(proc){proc.onaudioprocess=null;try{proc.disconnect()}catch(e){}}
   if(mic)mic.getTracks().forEach(t=>t.stop());
@@ -182,13 +204,17 @@ function tx(text,{fast=true,m,when}={}){
 /* ---------- table state ----------
    Every phone hears every chirp, so all phones keep the roster and scores by listening.
    Messages (comma separated; sid = table id, ids are single letters):
-   H,mode,sid,inviter,round,roster,fx              invite new phones
+   H,mode,sid,inviter,round,roster,fx,paused       invite new phones (paused: 1 if the host has paused the game)
    J,sid,id,nonce                                  hello: I'm at the table
    B,sid,from,seq,to,speed,round,roster,fx,kind    a ball to a random player (several can be in flight)
    A,sid,from,seq,to                               ack for a ball
    P,sid,from,round,scorer,roster,fx               I missed: point
    L,sid,id                                        player gone
-   roster = id+score pairs, e.g. "a3b0c5". Scores only rise within a round, so merging takes the max.
+   Z,sid,host,on                                   host paused (1) or resumed (0). Repeated every ~8 s while paused;
+                                                   a phone that hears nothing for 30 s resumes on its own
+   S,sid,id,on                                     a (non-host) player sits out (1) or is back in (0). Others stop sending
+                                                   them balls. Repeated every ~15 s while sitting out; forgotten after 40 s
+   roster = id+lost-lives pairs, e.g. "a1b0c3" (3 = out). Lost lives only rise within a round, so merging takes the max.
    fx = host's special-ball setting: version + enabled kinds, e.g. "4mfs". Higher version wins.
    kind = n normal, m multiball, f fireball, t teleport, r rainbow comet, s shine, z frozen. Upper case = bonus ball
    (an extra one: when it's missed nobody re-serves, so the table drifts back to one ball). */
@@ -200,7 +226,7 @@ const col=id=>COLORS[idx(id)%8][1];
 const nm=id=>id===myId?'You':COLORS[idx(id)%8][0]+(idx(id)>=8?' '+(1+Math.floor(idx(id)/8)):'');
 let myId=null,sid='',mode=null,round=1,roster=new Map(),gone=new Set(),mySeq=0,peerSeq={},pend=new Map(),ballSeen=false,lastHeard=0,joining=false,known=false;
 let inviting=false,inviteMode=null,overTimer=0,nonce=Math.random().toString(36).slice(2,4);
-let isHost=false,fxv=0,fxOn=new Set();
+let isHost=false,fxv=0,fxOn=new Set(),paused=false,pauseT=0,curDlg=null,sitting=false,sitT=0,resting=new Map();
 
 const encRoster=()=>[...roster].map(([k,v])=>k+Math.min(9,v)).join('');
 const encFx=()=>fxv+[...fxOn].join('');
@@ -215,7 +241,7 @@ function mergeRoster(str,r){
   if(pairs.some(([k])=>k===myId))known=true;
   if(r>round){                        // someone started the next round
     round=r;roster=new Map();for(const[k,v]of pairs)if(!gone.has(k))roster.set(k,v);
-    if(phase==='over'){phase='play';msg(null)}
+    if(phase==='over'){phase='play';if(!paused&&!sitting)msg(null)}
   }else for(const[k,v]of pairs){
     if(gone.has(k)||k===myId&&r<round)continue;
     const cur=roster.get(k);
@@ -227,11 +253,13 @@ function mergeRoster(str,r){
 function pill(html,c){$('#pill').innerHTML=html;$('#pill').style.setProperty('--pc',c||'var(--ink)')}
 const tag=id=>`<b style="color:${col(id)}">${nm(id)}</b>`;
 const others=()=>[...roster.keys()].filter(k=>k!==myId);
+const targets=()=>others().filter(k=>!resting.has(k)&&(roster.get(k)||0)<LIVES);   // who can get a ball: not sitting out, not out of lives
+const dead=()=>!!myId&&(roster.get(myId)||0)>=LIVES;
 
 function onHeard(text){
   if(!inGame&&!joining)return;
   const f=text.trim().split(','),t=f[0];
-  if(t==='H')return gotInvite(f);
+  if(t==='H'){if(f[2]===sid&&myId&&f[7]!=null)remotePause(f[7]==='1',f[3]);return gotInvite(f)}
   if(f[1]!==sid||!myId)return;
   lastHeard=performance.now();
   if(t==='J'){
@@ -245,7 +273,7 @@ function onHeard(text){
     if(performance.now()-answeredT>15000){answeredT=performance.now();helloT=0;hello()}   // answer, so they learn about us too
     if(inviting&&isNew){
       inviting=false;if(!mode)mode=inviteMode;hud();
-      if(!ballSeen&&!balls.length){ballSeen=true;serve(2.5)}   // first two players: the inviter serves
+      if(!ballSeen&&!balls.length&&!sitting){ballSeen=true;serve(2.5)}   // first two players: the inviter serves
     }
     return;
   }
@@ -254,13 +282,21 @@ function onHeard(text){
     if(id===myId){if(inGame)hello();return}            // someone thinks we left: say we're still here
     if(!roster.has(id))return;roster.delete(id);gone.add(id);pill(`${tag(id)} left the table`);hud();return;
   }
+  if(t==='Z'){if(/^[a-z]$/.test(f[2]||'')){seen(f[2]);remotePause(f[3]==='1',f[2])}return}
+  if(t==='S'){
+    const id=f[2];if(!/^[a-z]$/.test(id||'')||id===myId)return;seen(id);
+    const was=resting.has(id);
+    if(f[3]==='1'){resting.set(id,performance.now());if(!was)pill(`${tag(id)} is sitting out`)}
+    else if(was){resting.delete(id);pill(`${tag(id)} is back in!`)}
+    hud();return;
+  }
   const from=f[2];if(!from||from===myId)return;
   seen(from);
   if(t==='A'){if(f[4]===myId)pend.delete(+f[3]);return}
   if(t==='P'){
     ballSeen=true;mergeRoster(f[5],+f[3]);mergeFx(f[6]);
-    const sc=f[4];
-    pill(roster.has(sc)?`${tag(from)} missed. Point for ${tag(sc)}`:`${tag(from)} missed`);
+    const lv=LIVES-(roster.get(from)||0);
+    pill(lv<=0?`${tag(from)} is out of lives!`:`${tag(from)} missed. ${lv} ${lv===1?'life':'lives'} left`);
     checkWin();return;
   }
   if(t!=='B')return;
@@ -270,9 +306,14 @@ function onHeard(text){
   tx(['A',sid,myId,seq,from].join(','));
   if(seq<=(peerSeq[from]||0))return;      // a repeat we already handled
   peerSeq[from]=seq;
+  resting.delete(from);                   // whoever sends a ball is playing
   if(phase==='over')return;
   const kc=f[9]||'n',k=/^[mftrsz]$/i.test(kc)?kc.toLowerCase():'n',bonus=kc!==kc.toLowerCase();
   const sp=Math.min(VMAX,Math.max(V0,+f[5]/1000||V0)),a=(Math.random()-.5)*1.1;
+  if(sitting||dead()){                    // they didn't know we're out: pass it straight on
+    const ts=targets();
+    if(ts.length){const to=pick(ts);pill(`A ball came your way. Passed it on to ${tag(to)}`);sendBall(to,sp,k,bonus);if(sitting)tx(()=>['S',sid,myId,sitting?1:0].join(','),{when:()=>sitting});return}
+  }
   balls.push(mkBall(R+Math.random()*(W-2*R),-R,sp*Math.sin(a),sp*Math.cos(a),k,from,bonus));
   pill(k==='n'?`From ${tag(from)}!`:`${KNAME[k]} from ${tag(from)}!`);
   if(k==='z')freeze();
@@ -291,7 +332,7 @@ async function sendBall(to,sp,k,bonus){
     }
     if(!pend.has(seq)||!inGame)return;
     pend.delete(seq);roster.delete(to);gone.add(to);tx(['L',sid,to].join(','));hud();
-    const ts=others();
+    const ts=targets();
     if(!ts.length){pill('Nobody else is answering. The ball is back with you');if(!bonus)serve(2);return}
     const old=to;to=pick(ts);             // re-route; usually they really are gone, so the ball keeps its status
     pill(`${tag(old)} isn’t answering. Passing to ${tag(to)}`);
@@ -303,12 +344,12 @@ function nextId(){for(let i=0;i<26;i++){const c=String.fromCharCode(97+i);if(!ro
 async function invite(){
   if(inviting){inviting=false;hud();pill('Stopped inviting');return}
   if(!nextId())return pill('The table is full');
-  inviting=true;hud();msg(null);
+  inviting=true;hud();if(!paused)msg(null);
   let tries=0;
   while(inviting&&inGame){
     inviteMode=mode||(tries<2?'u':'1');tries++;
     pill(inviteMode==='u'?'Inviting silently… hold the new phone next to this one':'Inviting out loud… hold the new phone next to this one');
-    const d=await tx(()=>['H',inviteMode,sid,myId,round,encRoster(),encFx()].join(','),{fast:false,m:inviteMode});
+    const d=await tx(()=>['H',inviteMode,sid,myId,round,encRoster(),encFx(),paused?1:0].join(','),{fast:false,m:inviteMode});
     const until=performance.now()+(d||2)*1000+3500;
     while(inviting&&inGame&&performance.now()<until)await sleep(100);
   }
@@ -316,7 +357,7 @@ async function invite(){
 let replying=false;
 async function gotInvite(f){
   // H,mode,sid,inviter,round,roster,fx. A new phone picks its own free id, so several can join at once.
-  const[,m,s,inv,r,ros,fx]=f;
+  const[,m,s,inv,r,ros,fx,pz]=f;
   if(!/^[a-z0-9]{3}$/.test(s||'')||!/^[a-z]$/.test(inv||'')||replying)return;
   if(myId){if(s===sid&&!known)hello();return}         // our hello got lost: repeat it
   replying=true;
@@ -329,7 +370,7 @@ async function gotInvite(f){
   await sleep(300+Math.random()*2200);                // spread out replies if several phones join at once
   await tx(()=>['J',sid,myId,nonce].join(','),{fast:false});
   replying=false;
-  if(!inGame){joining=false;startGame();pill(`You’re in! Lay your phone with the others, top to the middle. Waiting for the ball…`);helloLoop()}
+  if(!inGame){joining=false;startGame();pill(`You’re in! Lay your phone with the others, top to the middle. Waiting for the ball…`);helloLoop();if(pz==='1')remotePause(true,inv)}
 }
 let helloT=0,answeredT=0;
 function hello(){const n=performance.now();if(n-helloT<4000)return;helloT=n;setTimeout(()=>{if(inGame&&myId)tx(()=>['J',sid,myId,nonce].join(','),{fast:false})},300+Math.random()*2000)}
@@ -357,11 +398,12 @@ async function joinTable(){
   reset();joining=true;setStatus('Listening for an invite…');
 }
 function micFail(e){setStatus('Microphone needed');$('#hint').textContent='Allow microphone access for this page, then try again. ('+e.message+')'}
-function reset(){known=false;myId=null;sid='';mode=null;round=1;roster=new Map();gone=new Set();mySeq=0;peerSeq={};pend=new Map();ballSeen=false;inviting=false;joining=false;isHost=false;fxv=0;fxOn=new Set()}
+function reset(){paused=false;sitting=false;resting=new Map();known=false;myId=null;sid='';mode=null;round=1;roster=new Map();gone=new Set();mySeq=0;peerSeq={};pend=new Map();ballSeen=false;inviting=false;joining=false;isHost=false;fxv=0;fxOn=new Set()}
 function leave(){
   const bye=inGame&&sid&&myId?['L',sid,myId].join(','):null,ts=others();
+  if(bye&&isHost&&paused)tx(['Z',sid,myId,0].join(','));   // don't leave the others stuck in a pause
   if(bye&&ts.length)for(const b of balls)tx(['B',sid,myId,++mySeq,pick(ts),Math.round(V0*1000),round,encRoster(),encFx(),b.bonus?b.k.toUpperCase():b.k].join(','));   // hand our balls on
-  inGame=false;inviting=false;balls=[];phase='play';msg(null);show('menu');
+  inGame=false;inviting=false;paused=false;sitting=false;sadStop();balls=[];phase='play';msg(null);show('menu');
   const id=++leaveId;
   (bye?tx(bye):Promise.resolve()).finally(()=>{if(id===leaveId&&!inGame&&!joining){reset();stopAudio()}});
 }
@@ -373,6 +415,67 @@ $('#bAdd').onclick=invite;
 $('#bLeave').onclick=leave;
 $('#bServe').onclick=()=>{ballSeen=true;serve(1)};
 $('#bFx').onclick=fxPanel;
+/* start screen: help new players find the game */
+$('#bGet').onclick=()=>{qrInto($('#shareQ'),PLAY_URL);show('share')};
+$('#bBack').onclick=()=>show('menu');
+$('#bRepo').onclick=()=>open(REPO_URL,'_blank','noopener');
+$('#bShare').onclick=async()=>{
+  const b=$('#bShare');
+  if(navigator.share){try{await navigator.share({title:'Chirp Rally',text:'Play Chirp Rally with us: phones in a circle, the ball flies by sound.',url:PLAY_URL});return}catch(e){if(e.name==='AbortError')return}}
+  try{await navigator.clipboard.writeText(PLAY_URL);b.textContent='Link copied!'}catch(e){b.textContent='Copy failed'}
+  setTimeout(()=>b.textContent='Share link',2000);
+};
+$('#bPause').onclick=()=>isHost?(paused?resumeGame():pauseGame()):(sitting?backIn():sitOut());
+
+/* ---------- pause: the host stops the whole table and shows a QR code so new players can open the game ---------- */
+
+function pauseGame(){
+  if(!isHost||!inGame||paused)return;
+  paused=true;pauseT=performance.now();hud();pauseDialog();pill('Game paused');
+  tx(()=>['Z',sid,myId,paused?1:0].join(','));
+}
+function pauseDialog(){
+  msg('Paused','New players: scan this, tap Join, and hold your phone next to this one. Host: tap Add player.',
+    [[inviting?'Stop inviting':'＋ Add player',invite],['Resume',()=>resumeGame(),1]],false,gameUrl());
+  curDlg='pause';
+}
+function resumeGame(local){
+  if(!paused)return;
+  paused=false;const now=performance.now();lastHeard=now;away=now;   // don't let the lost-ball timer fire right away
+  if(sitting)sitDialog();else msg(null);hud();pill('Back in play!');
+  if(isHost&&!local){                                  // say it twice: a missed resume would leave a phone stuck
+    const z=()=>['Z',sid,myId,paused?1:0].join(',');
+    tx(z);setTimeout(()=>{if(inGame&&!paused)tx(z,{when:()=>!paused})},2500);
+  }
+}
+/* everyone else: pausing means sitting out. The table plays on; this phone's balls go to others and none come back */
+function sitOut(){
+  if(isHost||!inGame||sitting)return;
+  sitting=true;sitT=performance.now();ice=0;
+  const ts=targets();
+  if(ts.length){for(const b of balls)sendBall(pick(ts),Math.max(V0,Math.hypot(b.vx,b.vy)),b.k,b.bonus);balls=[]}
+  tx(()=>['S',sid,myId,sitting?1:0].join(','));
+  hud();sitDialog();pill('You’re sitting out. The ball skips you');
+}
+function sitDialog(){
+  msg('Sitting out','The others play on without you. New players: scan this, tap Join, and hold your phone next to this one. Then tap Add player.',
+    [[inviting?'Stop inviting':'＋ Add player',invite],['Back in',backIn,1]],false,gameUrl());
+  curDlg='pause';
+}
+function backIn(){
+  if(!sitting)return;
+  sitting=false;const now=performance.now();lastHeard=now;away=now;
+  const z=()=>['S',sid,myId,sitting?1:0].join(',');
+  tx(z);setTimeout(()=>{if(inGame&&!sitting)tx(z,{when:()=>!sitting})},2500);   // twice: a missed one would keep the ball away
+  if(paused)msg('Paused','The host paused the game. It goes on when they tap Resume.');else msg(null);
+  hud();pill(balls.length?'You’re back in!':'You’re back in! Waiting for the ball…');
+}
+function remotePause(on,by){
+  if(isHost||!inGame)return;
+  if(!on)return resumeGame(true);
+  pauseT=performance.now();
+  if(!paused){paused=true;hud();if(!sitting)msg('Paused',`${nm(by)} paused the game. It goes on when they tap Resume.`);pill('Game paused')}
+}
 
 /* lobby visual: mic waveform as a ring, pulsing while we transmit */
 const wv=$('#wave'),wx=wv.getContext('2d');let td=new Uint8Array(512);
@@ -392,12 +495,12 @@ function drawWave(){
 }
 
 /* ---------- game: each phone is its own court; the net is the top edge ---------- */
-const W=1,H=1.45,PW=.3,PH=.034,PY=.1,R=.026,WIN=7,V0=.6,VMAX=1.25,FIRE=1.55;
+const W=1,H=1.45,PW=.3,PH=.034,PY=.1,R=.026,LIVES=3,V0=.6,VMAX=1.25,FIRE=1.55;
 let inGame=false,phase='play',balls=[],myX=.5,keys={},prevT=0,away=0,aways=[];
 function mkBall(x,y,vx,vy,k,from,bonus){return{x,y,vx,vy,k,from,bonus,serveT:0,arrive:performance.now(),tr:[],tpT:performance.now(),tp:null}}
 function startGame(){
   inGame=true;balls=[];aways=[];myX=.5;phase='play';ice=0;drips=[];puffs=[];lastHeard=performance.now();
-  $('#bFx').hidden=!isHost;
+  paused=false;sitting=false;$('#bFx').hidden=!isHost;$('#bPause').hidden=false;
   show('game');msg(null);fit();hud();prevT=performance.now();requestAnimationFrame(loop);
 }
 const roll=chance=>fxOn.size&&Math.random()<chance?pick([...fxOn]):'n';
@@ -406,10 +509,13 @@ function serve(delay,bonus=false){
   if(b.k!=='n')pill(`${KNAME[b.k]}! Your serve`);
 }
 function hud(){
-  const lead=Math.max(0,...roster.values());
+  const vs=[...roster.values()],mn=Math.min(...vs),mx=Math.max(...vs),off=k=>k===myId?sitting:resting.has(k);
+  const life=v=>v>=LIVES?'✕':'♥'.repeat(LIVES-v);
   $('#chips').innerHTML=[...roster].sort((a,b)=>a[0]<b[0]?-1:1).map(([k,v])=>
-    `<span class="chip${k===myId?' me':''}${v&&v===lead?' lead':''}" style="--c:${col(k)}"><i></i>${nm(k)} ${v}</span>`).join('');
+    `<span class="chip${k===myId?' me':''}${v===mn&&mn<mx?' lead':''}${off(k)||v>=LIVES?' off':''}" style="--c:${col(k)}"><i></i>${nm(k)} <span class="hp">${off(k)?'⏸':life(v)}</span></span>`).join('');
   $('#bAdd').textContent=inviting?'Stop inviting':'＋ Add player';
+  $('#bPause').textContent=isHost?(paused?'Resume':'Pause'):(sitting?'Back in':'Pause');
+  const ab=curDlg==='pause'&&$('#msgB button');if(ab)ab.innerHTML=inviting?'Stop inviting':'＋ Add player';
 }
 /* host only: choose which special balls can appear; the choice travels with every ball message */
 function fxPanel(){
@@ -417,11 +523,11 @@ function fxPanel(){
     ...KINDS.map(([k,n,d])=>[`<span>${n}<br><small>${d}</small></span><small>${fxOn.has(k)?'On':'Off'}</small>`,
       ()=>{fxOn.has(k)?fxOn.delete(k):fxOn.add(k);fxv++;fxPanel()},!fxOn.has(k)]),
     [fxOn.size?'Turn all off':'Turn all on',()=>{fxOn=fxOn.size?new Set():new Set(KINDS.map(x=>x[0]));fxv++;fxPanel()},1],
-    ['Done',()=>{msg(null);pill(fxOn.size?'Special balls on. The others get it with the next pass':'Special balls off')}]
+    ['Done',()=>{paused?pauseDialog():msg(null);pill(fxOn.size?'Special balls on. The others get it with the next pass':'Special balls off')}]
   ],true);
 }
 function step(dt,now){
-  if(phase!=='play')return;
+  if(phase!=='play'||paused||sitting||dead())return;
   for(const b of[...balls]){
     if(b.serveT>0){b.serveT-=dt;if(b.serveT<=0){const a=(Math.random()-.5)*.8;b.vx=V0*Math.sin(a);b.vy=-V0*Math.cos(a)}continue}
     const m=b.k==='f'?FIRE:b.k==='z'?.8:1;   // frozen balls fly slower: time to thaw
@@ -444,36 +550,52 @@ function step(dt,now){
       }
     }
     if(b.y<-R&&b.vy<0){                       // over the net
-      const ts=others();
-      if(!ts.length){b.vy=Math.abs(b.vy);b.y=-R;pill('Nobody else at the table yet. Tap Add player');continue}
+      const ts=targets();
+      if(!ts.length){b.vy=Math.abs(b.vy);b.y=-R;pill(others().length?'Nobody else can play right now':'Nobody else at the table yet. Tap Add player');continue}
       const to=pick(ts);                         // the random factor: anyone could be next
       let k=b.k;if(k!=='n'&&!fxOn.has(k))k='n';if(k==='n')k=roll(.15);   // sometimes turns special in flight
       balls.splice(balls.indexOf(b),1);aways.push({x:b.x,vx:b.vx,t:now,k:b.k});away=now;
       pill(k==='n'?`Flying to ${tag(to)}…`:`${KNAME[k]} flying to ${tag(to)}…`);
       sendBall(to,Math.hypot(b.vx,b.vy),k,b.bonus);
-    }else if(b.y>H+R*2){                       // missed: whoever sent it scores
+    }else if(b.y>H+R*2){                       // missed: lose a life
       balls.splice(balls.indexOf(b),1);
-      const sc=b.from&&roster.has(b.from)?b.from:null;
-      if(sc)roster.set(sc,roster.get(sc)+1);hud();
+      const sc=b.from&&roster.has(b.from)?b.from:null,lost=Math.min(LIVES,(roster.get(myId)||0)+1),left=LIVES-lost;
+      roster.set(myId,lost);hud();
       tx(()=>['P',sid,myId,round,sc||'-',encRoster(),encFx()].join(','));
+      if(!left){                                 // out: hand any other balls on, then the bird lies down
+        const ts=targets();if(ts.length)for(const o of balls)sendBall(pick(ts),Math.max(V0,Math.hypot(o.vx,o.vy)),o.k,o.bonus);
+        balls=[];ice=0;pill('Out of lives! Your bird rests until the next round');
+        if('vibrate'in navigator)try{navigator.vibrate([80,60,200])}catch(e){}
+        checkWin();return;
+      }
       if(checkWin())return;
-      if(b.bonus)pill(sc?`Missed the extra ball. Point for ${tag(sc)}`:'Missed the extra ball');
-      else{pill(sc?`Missed! Point for ${tag(sc)}. Your serve`:'Missed! Your serve');serve(2.5)}
+      const lv=`${left} ${left===1?'life':'lives'} left`;
+      if(b.bonus)pill(`Missed the extra ball. ${lv}`);
+      else{pill(`Missed! ${lv}. Your serve`);serve(2.5)}
     }
   }
 }
 function checkWin(){
-  const w=[...roster].find(([,v])=>v>=WIN);if(!w)return false;
-  phase='over';balls=[];
-  msg(w[0]===myId?'You win the round!':`${nm(w[0])} wins the round!`,'Next round starts in a moment…');
+  // last bird flying wins the round
+  const all=[...roster];if(all.length<2)return false;
+  const alive=all.filter(([,v])=>v<LIVES);if(alive.length>1)return false;
+  const w=alive[0]||null;phase='over';balls=[];
+  if(!paused&&!sitting)msg(w?(w[0]===myId?'You win the round!':`${nm(w[0])} wins the round!`):'Nobody’s left flying!','Next round starts in a moment…');
   // the winner serves the next round; if they don't (gone, or never heard it), anyone still waiting does
   const r=round;clearTimeout(overTimer);
-  overTimer=setTimeout(()=>{if(round===r&&phase==='over')nextRound()},w[0]===myId?5000:14000+Math.random()*6000);
+  overTimer=setTimeout(function t(){if(round===r&&phase==='over'){if(paused)overTimer=setTimeout(t,2000);else nextRound()}},w&&w[0]===myId?5000:14000+Math.random()*6000);
   return true;
 }
-function nextRound(){if(!inGame)return;round++;for(const k of roster.keys())roster.set(k,0);hud();msg(null);phase='play';serve(1.5)}
-function msg(t,p,btns,panel){
+function nextRound(){if(!inGame)return;round++;for(const k of roster.keys())roster.set(k,0);hud();if(!paused&&!sitting)msg(null);phase='play';if(!sitting)serve(1.5)}
+function qrInto(q,url){
+  q.innerHTML='';if(!url)return;
+  try{if(window.qrcode){const g=qrcode(0,'M');g.addData(url);g.make();q.innerHTML=g.createSvgTag({cellSize:6,margin:3,scalable:true})}}catch(e){}
+  const u=document.createElement('small');u.textContent=url;q.appendChild(u);   // the address, in case the QR code can't load
+}
+function msg(t,p,btns,panel,qr){
+  curDlg=null;
   $('#msg').classList.toggle('on',!!t);$('#msgT').textContent=t||'';$('#msgP').textContent=p||'';
+  qrInto($('#msgQ'),qr);
   const b=$('#msgB');b.innerHTML='';b.className=panel?'row fx':'row';
   (btns||[]).forEach(([l,f,alt])=>{const e=document.createElement('button');e.innerHTML=l;if(alt)e.className='alt';e.onclick=f;b.appendChild(e)});
 }
@@ -482,16 +604,23 @@ function loop(now){
   const dt=Math.min(.05,(now-prevT)/1000);prevT=now;
   const kd=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0);
   if(kd&&!ice)myX=Math.min(1,Math.max(0,myX+kd*1.4*dt));
-  iceTick(dt,now);
+  if(!paused)iceTick(dt,now);
   for(let i=0;i<4;i++)step(dt/4,now);
   for(const b of balls)if(b.serveT<=0){b.tr.push([b.x,b.y]);const L=b.k==='r'?26:b.k==='f'?14:9;while(b.tr.length>L)b.tr.shift()}
+  if(paused){                                    // host keeps reminding the table; others resume if the host goes silent
+    if(isHost){if(!inviting&&now-pauseT>8000){pauseT=now;tx(()=>['Z',sid,myId,paused?1:0].join(','),{when:()=>paused})}}
+    else if(now-pauseT>30000){resumeGame(true);pill('Lost the host. Playing on')}
+  }
+  if(sitting&&!inviting&&now-sitT>15000){sitT=now;tx(()=>['S',sid,myId,sitting?1:0].join(','),{when:()=>sitting})}
+  for(const[k,t]of resting)if(now-t>40000){resting.delete(k);hud()}   // no reminder heard: they're probably back
+  const dd=dead();if(dd&&!sadOn)sadStart();else if(!dd&&sadOn)sadStop();   // out of lives: sad music until the next round
   // alone, but others were here before? keep calling out so a split table finds itself again
   if(!others().length&&gone.size&&now-helloT>10000)hello();
   // safety net: if the table has gone quiet for a while, the ball was probably lost.
   // The first player in the list serves automatically; everyone else gets a button a bit later.
-  const quiet=phase==='play'&&!balls.length&&!pend.size&&ballSeen&&others().length&&now-lastHeard>20000&&now-away>20000;
-  if(quiet&&[...roster.keys()].sort()[0]===myId){lastHeard=now;serve(1);pill('The ball got lost. Serving a new one')}
-  $('#bServe').style.display=phase==='play'&&!balls.length&&!pend.size&&ballSeen&&others().length&&now-lastHeard>25000&&now-away>25000?'block':'none';
+  const quiet=!paused&&phase==='play'&&!balls.length&&!pend.size&&ballSeen&&others().length&&now-lastHeard>20000&&now-away>20000;
+  if(quiet&&!sitting&&!dead()&&[...roster.keys()].filter(k=>!resting.has(k)&&roster.get(k)<LIVES).sort()[0]===myId){lastHeard=now;serve(1);pill('The ball got lost. Serving a new one')}
+  $('#bServe').style.display=!paused&&!sitting&&!dead()&&phase==='play'&&!balls.length&&!pend.size&&ballSeen&&others().length&&now-lastHeard>25000&&now-away>25000?'block':'none';
   draw(now);
   requestAnimationFrame(loop);
 }
@@ -546,6 +675,7 @@ function draw(now){
   cx.setLineDash([.02,.016]);cx.lineWidth=.014;cx.strokeStyle='rgba(255,244,224,.55)';
   cx.beginPath();cx.moveTo(0,.007);cx.lineTo(W,.007);cx.stroke();cx.setLineDash([]);
   const py=H-PY,mc=myId?col(myId):'#ff7a59';
+  if(dead()){drawBird(now);return}
   cx.fillStyle='rgba(0,0,0,.25)';rr(myX-PW/2+.006,py-PH/2+.01,PW,PH,PH/2);cx.fill();
   cx.fillStyle=mc;rr(myX-PW/2,py-PH/2,PW,PH,PH/2);cx.fill();
   if(ice>0){cx.fillStyle=`rgba(170,215,250,${ice*.55})`;rr(myX-PW/2,py-PH/2,PW,PH,PH/2);cx.fill()}
@@ -555,6 +685,67 @@ function draw(now){
   for(const b of balls)drawBall(b,now);
   drawIce(now);
 }
+
+/* ---------- out of lives: a little bird lies belly up, feet in the air ---------- */
+function star(x,y,r,a){cx.beginPath();for(let i=0;i<10;i++){const q=a+i*Math.PI/5,rr2=i%2?r*.45:r;cx.lineTo(x+Math.cos(q)*rr2,y+Math.sin(q)*rr2)}cx.closePath();cx.fill()}
+function drawBird(now){
+  const c=col(myId),x=.53,y=.8,t=now/1000,ink='#2a0f06';
+  const ell=(ex,ey,rx,ry,rot,fill)=>{cx.fillStyle=fill;cx.beginPath();cx.ellipse(ex,ey,rx,ry,rot||0,0,7);cx.fill()};
+  ell(x,y+.17,.26,.035,0,'rgba(0,0,0,.22)');                                   // shadow
+  for(let i=0;i<3;i++)ell(x+.2+i*.012,y+.06+i*.03,.075,.028,.35+i*.3,c);        // tail feathers
+  for(let i=0;i<3;i++)ell(x+.2+i*.012,y+.06+i*.03,.075,.028,.35+i*.3,'rgba(0,0,0,.12)');
+  // legs up in the air, with a little twitch now and then
+  cx.strokeStyle='#ffb347';cx.lineWidth=.014;cx.lineCap='round';cx.lineJoin='round';
+  for(const[lx,ph]of[[x-.05,0],[x+.06,1.7]]){
+    const tw=Math.sin(t*14+ph)*(Math.sin(t*.9+ph)>.75?.12:.02),ex=lx+Math.sin(tw)*.1,ey=y-.13-Math.cos(tw)*.1;
+    cx.beginPath();cx.moveTo(lx,y-.1);cx.lineTo(ex,ey);cx.stroke();
+    for(const d of[-.55,0,.55]){cx.beginPath();cx.moveTo(ex,ey);cx.lineTo(ex+Math.sin(tw+d)*.035,ey-Math.cos(tw+d)*.035);cx.stroke()}
+  }
+  ell(x,y,.2,.15,0,c);                                                          // round body
+  ell(x+.01,y-.06,.14,.075,0,'#fff4e0');                                         // belly, facing up
+  ell(x+.04,y+.08,.1,.045,.25,'rgba(0,0,0,.14)');                                // flopped wing
+  ell(x-.17,y+.03,.105,.1,0,c);                                                 // head
+  ell(x-.13,y+.065,.028,.016,0,'rgba(255,143,184,.6)');                          // blush
+  // beak and tongue
+  cx.fillStyle='#ffb347';cx.beginPath();cx.moveTo(x-.255,y+.005);cx.lineTo(x-.33,y+.04);cx.lineTo(x-.255,y+.06);cx.closePath();cx.fill();
+  ell(x-.285,y+.07,.014,.024,.4,'#ff8fb8');
+  // X eyes
+  cx.strokeStyle=ink;cx.lineWidth=.009;
+  for(const[ex,ey]of[[x-.215,y+.005],[x-.15,y-.005]]){const e=.016;cx.beginPath();cx.moveTo(ex-e,ey-e);cx.lineTo(ex+e,ey+e);cx.moveTo(ex+e,ey-e);cx.lineTo(ex-e,ey+e);cx.stroke()}
+  // stars circling the head
+  cx.fillStyle='#ffd166';
+  for(let i=0;i<3;i++){const a=t*2.2+i*Math.PI*2/3,sx=x-.18+Math.cos(a)*.11,sy=y-.1+Math.sin(a)*.03;cx.globalAlpha=.55+.45*(Math.sin(a)+1)/2;star(sx,sy,.018+.006*Math.sin(a),t*3+i)}
+  cx.globalAlpha=1;
+  cx.save();cx.setTransform(1,0,0,1,0,0);cx.textAlign='center';cx.fillStyle='#eafbf7';
+  cx.font=`600 ${24*dpr}px Fredoka, system-ui, sans-serif`;cx.fillText('Out of lives',ox+.5*sc,oy+.34*sc);
+  cx.fillStyle='#9cc9c2';cx.font=`500 ${15*dpr}px system-ui, sans-serif`;cx.fillText('You’re back in next round',ox+.5*sc,oy+.34*sc+26*dpr);
+  cx.restore();
+}
+/* sad music: a sad trombone, then a soft music-box tune on repeat. Low notes only, far below the chirp bands */
+let sadOn=false,sadTimer=0,sadBus=null;
+function sadNote(f,t,d,type,vol,vib){
+  const o=actx.createOscillator(),g=actx.createGain();o.type=type;o.frequency.value=f;
+  if(vib){const l=actx.createOscillator(),lg=actx.createGain();l.frequency.value=5.5;lg.gain.value=f*.025;l.connect(lg);lg.connect(o.frequency);l.start(t+.3);l.stop(t+d)}
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+(type==='sine'?.01:.05));
+  if(type!=='sine')g.gain.setValueAtTime(vol,t+d*.75);
+  g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  o.connect(g);g.connect(sadBus);o.start(t);o.stop(t+d+.05);
+}
+function sadStart(){
+  if(sadOn||!actx)return;sadOn=true;
+  sadBus=actx.createBiquadFilter();sadBus.type='lowpass';sadBus.frequency.value=1000;sadBus.connect(actx.destination);
+  const t=actx.currentTime+.15;
+  [[293.66,0,.5],[277.18,.55,.5],[261.63,1.1,.5],[246.94,1.65,1.9]].forEach(([f,o,d],i)=>sadNote(f,t+o,d,'sawtooth',.09,i===3));   // wah wah wah waaah
+  const N={A3:220,E4:329.63,F4:349.23,G4:392,A4:440,B4:493.88,C5:523.25};
+  const tune=()=>{
+    if(!sadOn||!sadBus)return;const t0=actx.currentTime+.05;
+    [['A4',0],['C5',.55],['B4',1.1],['G4',1.65],['A4',2.2,1.6],['E4',3.3],['F4',3.85],['E4',4.4],['A3',4.95,2.6]]
+      .forEach(([n,o,d])=>sadNote(N[n],t0+o,d||1.2,'sine',.11));
+    sadTimer=setTimeout(tune,9500);
+  };
+  sadTimer=setTimeout(tune,4000);
+}
+function sadStop(){sadOn=false;clearTimeout(sadTimer);if(sadBus){try{sadBus.disconnect()}catch(e){}sadBus=null}}
 
 /* ---------- frozen paddle: rub the screen fast to thaw it ---------- */
 let ice=0,lastRub=0,heat=0,rubLast=null,cracks=[],drips=[],puffs=[];
