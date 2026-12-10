@@ -39,7 +39,8 @@ button:active{transform:scale(.97)}
 #hint{font-size:15px}
 #game{padding:0;gap:0;justify-content:stretch}
 #hud{width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px 4px}
-#chips{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+#chips{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%;order:2}   /* own row under the buttons */
+#hud button.sm:first-of-type{margin-left:auto}
 .chip{display:inline-flex;align-items:center;gap:6px;font:600 15px Fredoka,system-ui,sans-serif;padding:4px 10px 4px 8px;border-radius:99px;background:rgba(255,255,255,.07);white-space:nowrap}
 .chip i{width:10px;height:10px;border-radius:50%;background:var(--c)}
 .chip.me{box-shadow:inset 0 0 0 2px var(--c)}
@@ -156,7 +157,14 @@ async function audioInit(){
   };
   const mute=actx.createGain();mute.gain.value=0;
   src.connect(proc);proc.connect(mute);mute.connect(actx.destination);
+  // iOS: opening the mic switches the audio session and often suspends ("interrupts") the context:
+  // then nothing plays and nothing is heard. Wake it up now and whenever it stops.
+  actx.onstatechange=()=>{if(mic&&actx.state!=='running')actx.resume().catch(()=>{})};
+  await actx.resume().catch(()=>{});
 }
+async function wake(){if(actx&&actx.state!=='running')try{await actx.resume()}catch(e){}}
+addEventListener('pointerdown',wake,true);        // a touch counts as a user gesture, which iOS needs to resume
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake()});
 function stopAudio(){
   sadStop();
   if(curSrc){try{curSrc.stop()}catch(e){}}
@@ -194,6 +202,7 @@ let txChain=Promise.resolve();
 function tx(text,{fast=true,m,when}={}){
   const p=txChain.then(async()=>{
     const mm=m||mode;if(!mic||!ggI||!mm)return 0;
+    await wake();
     await waitQuiet(mm);
     if(when&&!when())return 0;                           // no longer needed (e.g. the ack arrived meanwhile)
     return play(typeof text==='function'?text():text,mm,fast);
@@ -347,7 +356,7 @@ async function invite(){
   inviting=true;hud();if(!paused)msg(null);
   let tries=0;
   while(inviting&&inGame){
-    inviteMode=mode||(tries<2?'u':'1');tries++;
+    inviteMode=mode||(tries<1?'u':'1');   // one silent try, then audible (you can hear it's working)tries++;
     pill(inviteMode==='u'?'Inviting silently… hold the new phone next to this one':'Inviting out loud… hold the new phone next to this one');
     const d=await tx(()=>['H',inviteMode,sid,myId,round,encRoster(),encFx(),paused?1:0].join(','),{fast:false,m:inviteMode});
     const until=performance.now()+(d||2)*1000+3500;
